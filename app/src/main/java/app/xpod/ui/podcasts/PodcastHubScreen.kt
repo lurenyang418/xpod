@@ -19,10 +19,12 @@ import app.xpod.data.PodcastEntity
 import app.xpod.playback.NowPlaying
 import app.xpod.ui.navigation.PodcastSubView
 import app.xpod.ui.shell.MainUiState
+import app.xpod.ui.shell.PodcastEpisodeFilter
 
 @Composable
 internal fun PodcastEpisodesScreen(
     episodes: List<EpisodeEntity>,
+    episodeFilter: PodcastEpisodeFilter,
     episodesLoading: Boolean,
     nowPlaying: NowPlaying?,
     downloadStates: Map<String, DownloadState>,
@@ -30,6 +32,9 @@ internal fun PodcastEpisodesScreen(
 ) {
   EpisodeList(
       items = episodes,
+      episodeFilter = episodeFilter,
+      setEpisodeQuery = actions.setEpisodeQuery,
+      setUnplayedOnly = actions.setUnplayedOnly,
       play = actions.play,
       download = actions.download,
       requestRemoveFailedDownload = actions.requestRemoveFailedDownload,
@@ -48,6 +53,8 @@ internal fun PodcastEpisodesScreen(
 
 internal data class PodcastHubActions(
     val openPodcast: (String) -> Unit,
+    val setEpisodeQuery: (String) -> Unit,
+    val setUnplayedOnly: (Boolean) -> Unit,
     val refresh: (String) -> Unit,
     val refreshAll: () -> Unit,
     val play: (EpisodeEntity) -> Unit,
@@ -71,6 +78,7 @@ internal fun PodcastHubScreen(
     wide: Boolean,
     selectedPodcastId: String?,
     episodes: List<EpisodeEntity>,
+    episodeFilter: PodcastEpisodeFilter,
     subView: PodcastSubView,
     onSubViewSelected: (PodcastSubView) -> Unit,
     nowPlaying: NowPlaying?,
@@ -100,6 +108,9 @@ internal fun PodcastHubScreen(
                 wide = wide,
                 selectedPodcastId = selectedPodcastId,
                 episodes = episodes,
+                episodeFilter = episodeFilter.takeIf { selectedPodcastId != null },
+                setEpisodeQuery = actions.setEpisodeQuery,
+                setUnplayedOnly = actions.setUnplayedOnly,
                 episodesLoading = episodesLoading,
                 select = actions.openPodcast,
                 refresh = actions.refresh,

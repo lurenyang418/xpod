@@ -490,4 +490,6 @@
     <string name="table_of_contents">目录</string>
     <string name="close_reader">关闭阅读器</string>
     <string name="book_page">%1$s，第 %2$d 页</string>
+    <string name="search_podcast_episodes">搜索单集</string>
+    <string name="no_matching_podcast_episodes">没有符合条件的单集</string>
 </resources>

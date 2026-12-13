@@ -21,6 +21,7 @@ import app.xpod.ui.navigation.PodcastSubView
 import app.xpod.ui.podcasts.PodcastHubActions
 import app.xpod.ui.podcasts.PodcastHubScreen
 import app.xpod.ui.shell.MainUiState
+import app.xpod.ui.shell.PodcastEpisodeFilter
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -39,6 +40,7 @@ class PodcastHubScreenTest {
             state = MainUiState(),
             wide = false,
             selectedPodcastId = null,
+            episodeFilter = PodcastEpisodeFilter(),
             episodes = emptyList(),
             subView = subView,
             onSubViewSelected = { subView = it },
@@ -75,6 +77,7 @@ class PodcastHubScreenTest {
             state = MainUiState(podcasts = listOf(podcast)),
             wide = false,
             selectedPodcastId = null,
+            episodeFilter = PodcastEpisodeFilter(),
             episodes = emptyList(),
             subView = PodcastSubView.Subscriptions,
             onSubViewSelected = {},
@@ -101,6 +104,7 @@ class PodcastHubScreenTest {
             state = MainUiState(podcasts = listOf(podcast)),
             wide = true,
             selectedPodcastId = podcast.id,
+            episodeFilter = PodcastEpisodeFilter(),
             episodes = listOf(episode),
             subView = PodcastSubView.Subscriptions,
             onSubViewSelected = {},
@@ -127,6 +131,7 @@ class PodcastHubScreenTest {
             state = MainUiState(libraryEpisodes = listOf(episode)),
             wide = false,
             selectedPodcastId = null,
+            episodeFilter = PodcastEpisodeFilter(),
             episodes = emptyList(),
             subView = PodcastSubView.Library,
             onSubViewSelected = {},
@@ -157,6 +162,7 @@ class PodcastHubScreenTest {
             state = MainUiState(podcasts = listOf(podcast)),
             wide = false,
             selectedPodcastId = podcast.id,
+            episodeFilter = PodcastEpisodeFilter(),
             episodes = emptyList(),
             subView = PodcastSubView.Subscriptions,
             onSubViewSelected = {},
@@ -179,6 +185,8 @@ class PodcastHubScreenTest {
   ) =
       PodcastHubActions(
           openPodcast = openPodcast,
+          setEpisodeQuery = {},
+          setUnplayedOnly = {},
           refresh = {},
           refreshAll = {},
           play = {},

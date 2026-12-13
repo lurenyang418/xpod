@@ -4,7 +4,7 @@
 
 XPOD is a local-first podcast and article reader for Android 13+. It brings podcast RSS, article RSS/Atom, offline playback, a native article reader, and local music and video libraries into one Jetpack Compose app. Libraries can use platform-wide scanning or a user-selected folder through Android's Storage Access Framework.
 
-Current version: **0.10.4** · Android **13+** · **arm64-v8a** · [Apache-2.0](LICENSE)
+Current version: **0.10.5** · Android **13+** · **arm64-v8a** · [Apache-2.0](LICENSE)
 
 ## Screenshots
 
@@ -22,6 +22,7 @@ More captured screens and the reproducible showcase-data workflow are available 
 
 - Add podcast feeds over HTTPS and keep stable podcast and episode identifiers across refreshes.
 - Browse subscriptions, new episodes, unplayed episodes, favorites, recent playback, and continue-listening items.
+- Search episode titles and descriptions within a subscription and filter to unplayed episodes.
 - Play audio through a Media3 foreground service with persistent playback state.
 - Use speed controls, 10-second rewind, 30-second forward, previous/next actions, and a full player.
 - Build a queue with play-next and add-to-queue actions, then reorder, remove, or clear items.
@@ -93,11 +94,11 @@ Cloud Memos is optional and is not a general cross-device sync service for XPOD'
 
 ## Requirements
 
-- JDK 17
-- Android SDK Platform 37
+- JDK 21
+- Android SDK Platform 37.2
 - An Android 13+ arm64 device for installation and release validation
 
-The repository includes the Gradle 9.7.1 wrapper, so a separate Gradle installation is not required.
+The repository includes the Gradle 9.9.4 wrapper, so a separate Gradle installation is not required.
 
 ## Build and install
 

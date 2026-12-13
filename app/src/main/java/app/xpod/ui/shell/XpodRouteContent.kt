@@ -68,6 +68,7 @@ internal data class XpodRouteUiState(
     val selectedPodcastId: String?,
     val podcastSubView: PodcastSubView,
     val selectedPodcastEpisodes: List<EpisodeEntity>,
+    val podcastEpisodeFilter: PodcastEpisodeFilter,
     val selectedPodcastEpisodesLoading: Boolean,
     val selectedEpisode: EpisodeEntity?,
     val selectedArticle: ArticleEntity?,
@@ -220,6 +221,7 @@ internal fun XpodRouteContent(
     ui.destination == AppRoute.Podcasts && ui.selectedPodcastId != null && !ui.wide ->
         PodcastEpisodesScreen(
             episodes = ui.selectedPodcastEpisodes,
+            episodeFilter = ui.podcastEpisodeFilter,
             episodesLoading = ui.selectedPodcastEpisodesLoading,
             nowPlaying = nowPlaying,
             downloadStates = ui.downloadStates,
@@ -231,6 +233,7 @@ internal fun XpodRouteContent(
             wide = ui.wide,
             selectedPodcastId = ui.selectedPodcastId,
             episodes = ui.selectedPodcastEpisodes,
+            episodeFilter = ui.podcastEpisodeFilter,
             episodesLoading = ui.selectedPodcastEpisodesLoading,
             subView = ui.podcastSubView,
             onSubViewSelected = viewModel::selectPodcastSubView,

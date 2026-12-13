@@ -426,6 +426,8 @@ internal fun XpodHome(
       remember(viewModel, playEpisode, handleDownload, togglePlayback) {
         PodcastHubActions(
             openPodcast = { id -> viewModel.openPodcast(id, latestVisibleRoutes.value) },
+            setEpisodeQuery = viewModel::setPodcastEpisodeQuery,
+            setUnplayedOnly = viewModel::setPodcastUnplayedOnly,
             refresh = viewModel::refresh,
             refreshAll = viewModel::refreshAllPodcasts,
             play = playEpisode,
@@ -585,7 +587,14 @@ internal fun XpodHome(
                 bulkActionBusy = bulkActions.isBusy,
                 selectedPodcastId = selectedPodcastId,
                 podcastSubView = navigation.podcast.subView,
-                selectedPodcastEpisodes = selectedPodcastEpisodes,
+                selectedPodcastEpisodes =
+                    podcastSelection.visibleEpisodes
+                        .takeIf { podcastSelection.selectedPodcastId == selectedPodcastId }
+                        .orEmpty(),
+                podcastEpisodeFilter =
+                    podcastSelection.filter.takeIf {
+                      podcastSelection.selectedPodcastId == selectedPodcastId
+                    } ?: PodcastEpisodeFilter(),
                 selectedPodcastEpisodesLoading = selectedPodcastEpisodesLoading,
                 selectedEpisode = selectedEpisode,
                 selectedArticle = selectedArticle,

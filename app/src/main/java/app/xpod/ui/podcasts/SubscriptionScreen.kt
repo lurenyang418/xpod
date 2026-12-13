@@ -38,11 +38,13 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
@@ -68,7 +70,9 @@ import app.xpod.data.EpisodeEntity
 import app.xpod.data.PodcastEntity
 import app.xpod.playback.NowPlaying
 import app.xpod.ui.player.Artwork
+import app.xpod.ui.player.mediaTimeLabel
 import app.xpod.ui.shell.MainUiState
+import app.xpod.ui.shell.PodcastEpisodeFilter
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -81,6 +85,9 @@ internal fun SubscriptionScreen(
     wide: Boolean,
     selectedPodcastId: String?,
     episodes: List<EpisodeEntity>,
+    episodeFilter: PodcastEpisodeFilter?,
+    setEpisodeQuery: (String) -> Unit,
+    setUnplayedOnly: (Boolean) -> Unit,
     select: (String) -> Unit,
     refresh: (String) -> Unit,
     refreshAll: () -> Unit,
@@ -135,6 +142,9 @@ internal fun SubscriptionScreen(
               Modifier.weight(0.58f),
               true,
               episodesLoading,
+              episodeFilter,
+              setEpisodeQuery,
+              setUnplayedOnly,
           )
         }
     selectedPodcastId == null ->
@@ -168,6 +178,9 @@ internal fun SubscriptionScreen(
             modifier.fillMaxSize(),
             false,
             episodesLoading,
+            episodeFilter,
+            setEpisodeQuery,
+            setUnplayedOnly,
         )
   }
 }
@@ -333,12 +346,32 @@ internal fun EpisodeList(
     modifier: Modifier,
     showTitle: Boolean,
     loading: Boolean = false,
+    episodeFilter: PodcastEpisodeFilter?,
+    setEpisodeQuery: (String) -> Unit,
+    setUnplayedOnly: (Boolean) -> Unit,
 ) =
     LazyColumn(modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
       if (showTitle)
           item {
             Text(stringResource(R.string.episodes), style = MaterialTheme.typography.headlineSmall)
           }
+      if (episodeFilter != null)
+          item {
+            OutlinedTextField(
+                value = episodeFilter.query,
+                onValueChange = setEpisodeQuery,
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text(stringResource(R.string.search_podcast_episodes)) },
+                singleLine = true,
+            )
+            FilterChip(
+                selected = episodeFilter.unplayedOnly,
+                onClick = { setUnplayedOnly(!episodeFilter.unplayedOnly) },
+                label = { Text(stringResource(R.string.unplayed)) },
+            )
+          }
+      if (!loading && items.isEmpty() && episodeFilter?.isActive == true)
+          item { Text(stringResource(R.string.no_matching_podcast_episodes)) }
       if (loading)
           item {
             val loadingDescription = stringResource(R.string.loading_episodes)
@@ -396,11 +429,13 @@ internal fun EpisodeCard(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            episode.publishedEpochMs
-                .takeIf { it > 0L }
-                ?.let {
-                  Text(formatPublishedAt(it), style = MaterialTheme.typography.bodySmall)
-                }
+            val metadata =
+                listOfNotNull(
+                    episode.publishedEpochMs.takeIf { it > 0L }?.let(::formatPublishedAt),
+                    episode.durationMs?.takeIf { it > 0L }?.let(::mediaTimeLabel),
+                )
+            if (metadata.isNotEmpty())
+                Text(metadata.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
             if (episode.description.isNotBlank())
                 Text(episode.description, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (downloadState != null && !downloadState.isCompleted) {

@@ -55,6 +55,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class MainUiState(
@@ -69,10 +70,31 @@ data class MainUiState(
     val status: UiStatus? = null,
 )
 
+internal data class PodcastEpisodeFilter(
+    val podcastId: String? = null,
+    val query: String = "",
+    val unplayedOnly: Boolean = false,
+) {
+  val isActive: Boolean
+    get() = query.isNotBlank() || unplayedOnly
+
+  fun applyTo(episodes: List<EpisodeEntity>): List<EpisodeEntity> {
+    if (!isActive) return episodes
+    val search = query.trim()
+    return episodes.filter { episode ->
+      (!unplayedOnly || !episode.isPlayed) &&
+          (episode.title.contains(search, ignoreCase = true) ||
+              episode.description.contains(search, ignoreCase = true))
+    }
+  }
+}
+
 internal data class PodcastSelectionUiState(
     val selectedPodcastId: String? = null,
     val episodes: List<EpisodeEntity> = emptyList(),
     val isLoading: Boolean = false,
+    val filter: PodcastEpisodeFilter = PodcastEpisodeFilter(),
+    val visibleEpisodes: List<EpisodeEntity> = episodes,
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -137,7 +159,19 @@ constructor(
       }
   private val selectedPodcastId =
       navigation.map { it.podcast.selectedPodcastId }.distinctUntilChanged()
-  private val podcastSelectionSource = podcastSelectionFlow(selectedPodcastId, podcasts::episodes)
+  private val podcastEpisodeFilter = MutableStateFlow(PodcastEpisodeFilter())
+  private val podcastSelectionSource =
+      combine(podcastSelectionFlow(selectedPodcastId, podcasts::episodes), podcastEpisodeFilter) {
+          selection,
+          filter ->
+        val currentFilter =
+            filter.takeIf { it.podcastId == selection.selectedPodcastId } ?: PodcastEpisodeFilter()
+        selection.copy(
+            filter = currentFilter,
+            visibleEpisodes = currentFilter.applyTo(selection.episodes),
+        )
+      }
+
   internal val podcastSelection: StateFlow<PodcastSelectionUiState> =
       podcastSelectionSource.stateIn(
           viewModelScope,
@@ -206,11 +240,29 @@ constructor(
     dispatchNavigation(NavigationAction.SelectPodcastSubView(value))
   }
 
+  internal fun setPodcastEpisodeQuery(query: String) {
+    val id = navigation.value.podcast.selectedPodcastId ?: return
+    podcastEpisodeFilter.update { filter ->
+      filter.takeIf { it.podcastId == id }?.copy(query = query) ?: PodcastEpisodeFilter(id, query)
+    }
+  }
+
+  internal fun setPodcastUnplayedOnly(unplayedOnly: Boolean) {
+    val id = navigation.value.podcast.selectedPodcastId ?: return
+    podcastEpisodeFilter.update { filter ->
+      filter.takeIf { it.podcastId == id }?.copy(unplayedOnly = unplayedOnly)
+          ?: PodcastEpisodeFilter(id, unplayedOnly = unplayedOnly)
+    }
+  }
+
   internal fun openPodcast(id: String, visibleRoutes: List<AppRoute>) {
     if (AppRoute.Podcasts !in visibleRoutes) {
       selectDestination(AppRoute.Podcasts, visibleRoutes)
       showStatus(context.getString(R.string.podcasts_hidden_in_navigation))
       return
+    }
+    if (podcastEpisodeFilter.value.podcastId != id) {
+      podcastEpisodeFilter.value = PodcastEpisodeFilter(podcastId = id)
     }
     dispatchNavigation(NavigationAction.OpenPodcast(id))
     viewModelScope.launch { podcasts.markPodcastSeen(id) }

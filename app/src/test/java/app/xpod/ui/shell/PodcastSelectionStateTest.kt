@@ -114,6 +114,20 @@ class PodcastSelectionStateTest {
     )
   }
 
+  @Test
+  fun `episode search combines with unplayed filter and preserves list order`() {
+    val titleMatch = episode("title").copy(title = "Android update")
+    val descriptionMatch = episode("description").copy(description = "An Android podcast")
+    val playedMatch = titleMatch.copy(id = "played", isPlayed = true)
+    val unrelated = episode("unrelated")
+    val episodes = listOf(descriptionMatch, playedMatch, unrelated, titleMatch)
+
+    val filter = PodcastEpisodeFilter(query = " ANDROID ", unplayedOnly = true)
+
+    assertEquals(listOf(descriptionMatch, titleMatch), filter.applyTo(episodes))
+    assertEquals(episodes, PodcastEpisodeFilter(query = " ").applyTo(episodes))
+  }
+
   private fun episode(id: String = "episode", podcastId: String = "podcast") =
       EpisodeEntity(
           id = id,
