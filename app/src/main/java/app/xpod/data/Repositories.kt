@@ -240,13 +240,8 @@ constructor(
         }
         // The unsubscribe is committed; download cleanup is best effort, only for episodes
         // that actually have a download entry, and one failure must not abort the rest.
-        val downloadedIds = downloads.states.value.keys
-        episodeIds
-            .filter { it in downloadedIds }
-            .forEach { episodeId ->
-              runCatching { downloads.remove(episodeId) }
-                  .onFailure { Log.w("XPOD", "Unable to remove download for $episodeId", it) }
-            }
+        runCatchingCancellable { downloads.removeIfPresent(episodeIds) }
+            .onFailure { Log.w("XPOD", "Unable to remove downloads for podcast $podcastId", it) }
         episodeIds
       }
 
@@ -333,8 +328,9 @@ constructor(private val database: XpodDatabase, private val clock: Clock) {
       speed: Float,
       capturedAtEpochMs: Long = clock.millis(),
   ) = database.withTransaction {
+    val nowEpochMs = clock.millis()
     val previous = database.playback().state(mediaType.name)
-    if (!shouldPersistPlaybackSnapshot(previous?.updatedAtEpochMs, capturedAtEpochMs)) {
+    if (!shouldPersistPlaybackSnapshot(previous?.updatedAtEpochMs, capturedAtEpochMs, nowEpochMs)) {
       return@withTransaction
     }
     val availableMediaId = mediaId?.takeIf { id ->
@@ -399,7 +395,11 @@ internal fun nextPlaybackTimestamp(nowEpochMs: Long, previousEpochMs: Long?): Lo
 internal fun shouldPersistPlaybackSnapshot(
     previousUpdatedAtEpochMs: Long?,
     capturedAtEpochMs: Long,
-): Boolean = previousUpdatedAtEpochMs == null || capturedAtEpochMs > previousUpdatedAtEpochMs
+    nowEpochMs: Long = maxOf(capturedAtEpochMs, previousUpdatedAtEpochMs ?: capturedAtEpochMs),
+): Boolean =
+    previousUpdatedAtEpochMs == null ||
+        capturedAtEpochMs >= previousUpdatedAtEpochMs ||
+        nowEpochMs < previousUpdatedAtEpochMs
 
 @Singleton
 class SettingsRepository
@@ -649,35 +649,39 @@ constructor(
     DownloadComponent.configure(
         OkHttpDataSource.Factory(okHttpClient.newBuilder().cache(null).build())
     )
-    DownloadComponent.manager(context).also { manager ->
-      manager.addListener(
-          object : DownloadManager.Listener {
-            override fun onDownloadChanged(
-                downloadManager: DownloadManager,
-                download: Download,
-                finalException: Exception?,
-            ) = refreshStates(downloadManager)
+    // Pre-initialize SimpleCache on IO before constructing DownloadManager on the main thread.
+    DownloadComponent.cache(context)
+    withContext(Dispatchers.Main.immediate) {
+      DownloadComponent.manager(context).also { manager ->
+        manager.addListener(
+            object : DownloadManager.Listener {
+              override fun onDownloadChanged(
+                  downloadManager: DownloadManager,
+                  download: Download,
+                  finalException: Exception?,
+              ) = refreshStates(downloadManager)
 
-            override fun onDownloadRemoved(
-                downloadManager: DownloadManager,
-                download: Download,
-            ) = refreshStates(downloadManager)
+              override fun onDownloadRemoved(
+                  downloadManager: DownloadManager,
+                  download: Download,
+              ) = refreshStates(downloadManager)
 
-            // Losing or regaining an allowed network must re-render queued items as
-            // waiting-for-network (and back) instead of leaving a stale "Queued".
-            override fun onRequirementsStateChanged(
-                downloadManager: DownloadManager,
-                requirements: Requirements,
-                notMetRequirements: Int,
-            ) = refreshStates(downloadManager)
+              // Losing or regaining an allowed network must re-render queued items as
+              // waiting-for-network (and back) instead of leaving a stale "Queued".
+              override fun onRequirementsStateChanged(
+                  downloadManager: DownloadManager,
+                  requirements: Requirements,
+                  notMetRequirements: Int,
+              ) = refreshStates(downloadManager)
 
-            override fun onDownloadsPausedChanged(
-                downloadManager: DownloadManager,
-                downloadsPaused: Boolean,
-            ) = refreshStates(downloadManager)
-          }
-      )
-      refreshStates(manager)
+              override fun onDownloadsPausedChanged(
+                  downloadManager: DownloadManager,
+                  downloadsPaused: Boolean,
+              ) = refreshStates(downloadManager)
+            }
+        )
+        refreshStates(manager)
+      }
     }
   }
 
@@ -689,6 +693,30 @@ constructor(
     DownloadService.sendRemoveDownload(context, XpodDownloadService::class.java, episodeId, false)
   }
 
+  suspend fun removeIfPresent(ids: Set<String>) {
+    if (ids.isEmpty()) return
+    val downloadIndex = manager.await().downloadIndex
+    val presentIds =
+        withContext(Dispatchers.IO) {
+          runCatching {
+                downloadIndex.getDownloads().use { cursor ->
+                  buildList {
+                    while (cursor.moveToNext()) {
+                      val id = cursor.download.request.id
+                      if (id in ids) add(id)
+                    }
+                  }
+                }
+              }
+              .onFailure { Log.w("XPOD", "Unable to inspect downloads for removal", it) }
+              .getOrDefault(emptyList())
+        }
+    presentIds.forEach { episodeId ->
+      runCatching { remove(episodeId) }
+          .onFailure { Log.w("XPOD", "Unable to remove download for $episodeId", it) }
+    }
+  }
+
   suspend fun retry(episode: EpisodeEntity): Result<Unit> = runCatchingCancellable {
     remove(episode.id)
     enqueueOrThrow(episode)
@@ -696,10 +724,20 @@ constructor(
 
   fun setWifiOnly(enabled: Boolean) {
     DownloadPreferences.setWifiOnly(context, enabled)
+    val requirements =
+        Requirements(if (enabled) Requirements.NETWORK_UNMETERED else Requirements.NETWORK)
+    runCatching {
+          DownloadService.sendSetRequirements(
+              context,
+              XpodDownloadService::class.java,
+              requirements,
+              false,
+          )
+        }
+        .onFailure { Log.w("XPOD", "Unable to send download requirements to service", it) }
     syncScope.launch {
       val manager = manager.await()
-      manager.requirements =
-          Requirements(if (enabled) Requirements.NETWORK_UNMETERED else Requirements.NETWORK)
+      withContext(Dispatchers.Main.immediate) { manager.requirements = requirements }
       refreshStates(manager)
     }
   }
@@ -708,20 +746,28 @@ constructor(
     refreshScope.launch { refreshStatesNow(manager) }
   }
 
-  private fun refreshStatesNow(manager: DownloadManager) {
-    val waitingForNetwork = manager.notMetRequirements != 0
+  private suspend fun refreshStatesNow(manager: DownloadManager) {
     val downloads =
-        runCatching {
-              manager.downloadIndex.getDownloads().use { cursor ->
-                buildList { while (cursor.moveToNext()) add(cursor.download) }
+        withContext(Dispatchers.IO) {
+          runCatching {
+                manager.downloadIndex.getDownloads().use { cursor ->
+                  buildList { while (cursor.moveToNext()) add(cursor.download) }
+                }
               }
-            }
-            .getOrElse {
-              return
-            }
+              .getOrNull()
+        } ?: return
     // The download index is only written on state transitions; the manager's current
-    // downloads carry live progress, so prefer those snapshots where available.
-    val liveDownloads = manager.currentDownloads.associateBy { it.request.id }
+    // downloads carry live progress, so prefer those snapshots where available. Read
+    // DownloadManager state on the main thread where Media3 mutates it.
+    val (waitingForNetwork, liveDownloads, transferring) =
+        withContext(Dispatchers.Main.immediate) {
+          val current = manager.currentDownloads
+          Triple(
+              manager.notMetRequirements != 0,
+              current.associateBy { it.request.id },
+              current.any { it.state == Download.STATE_DOWNLOADING },
+          )
+        }
     _states.value =
         downloads
             .mapNotNull { indexed ->
@@ -759,13 +805,12 @@ constructor(
               }?.let { download.request.id to it }
             }
             .toMap()
-    updateProgressPolling(manager)
+    updateProgressPolling(manager, transferring)
   }
 
   // DownloadManager.Listener has no progress callback, so percentages would freeze between
   // state transitions; poll while a download is actively transferring and stop when none is.
-  private fun updateProgressPolling(manager: DownloadManager) {
-    val transferring = manager.currentDownloads.any { it.state == Download.STATE_DOWNLOADING }
+  private fun updateProgressPolling(manager: DownloadManager, transferring: Boolean) {
     if (!transferring) {
       progressPollJob?.cancel()
       progressPollJob = null

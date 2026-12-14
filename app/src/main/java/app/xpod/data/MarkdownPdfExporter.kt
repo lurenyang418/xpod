@@ -335,83 +335,90 @@ internal class MarkdownPdfExporter(private val context: Context) {
     }
 
     startPage()
-    val bodyPaint = textPaint(spec, spec.bodyFontSizeSp)
-    blocks.forEach { block ->
-      when (block) {
-        is MarkdownPdfBlock.Heading -> {
-          val scale =
-              when (block.level) {
-                1 -> 1.8f
-                2 -> 1.5f
-                3 -> 1.25f
-                else -> 1.1f
-              }
-          drawBlockText(
-              text = block.text,
-              paint = textPaint(spec, spec.headingFontSizeSp * scale / 1.8f, bold = true),
-              spaceBefore = PDF_DPI / 160f * if (block.level == 1) 8f else 5f,
-              spaceAfter = PDF_DPI / 160f * 5f,
-          )
-        }
-        is MarkdownPdfBlock.Paragraph -> drawBlockText(block.text, bodyPaint)
-        is MarkdownPdfBlock.Code ->
+    try {
+      val bodyPaint = textPaint(spec, spec.bodyFontSizeSp)
+      blocks.forEach { block ->
+        when (block) {
+          is MarkdownPdfBlock.Heading -> {
+            val scale =
+                when (block.level) {
+                  1 -> 1.8f
+                  2 -> 1.5f
+                  3 -> 1.25f
+                  else -> 1.1f
+                }
             drawBlockText(
                 text = block.text,
-                paint =
-                    textPaint(
-                        spec,
-                        spec.bodyFontSizeSp * 0.88f,
-                        mono = true,
-                        color = spec.codeTextArgb.toInt(),
-                    ),
-                indentPx = PDF_DPI / 160f * 4f,
-                backgroundColor = spec.codeBackgroundArgb.toInt(),
-                spaceBefore = PDF_DPI / 160f * 3f,
-                spaceAfter = PDF_DPI / 160f * 7f,
+                paint = textPaint(spec, spec.headingFontSizeSp * scale / 1.8f, bold = true),
+                spaceBefore = PDF_DPI / 160f * if (block.level == 1) 8f else 5f,
+                spaceAfter = PDF_DPI / 160f * 5f,
             )
-        is MarkdownPdfBlock.Quote ->
+          }
+          is MarkdownPdfBlock.Paragraph -> drawBlockText(block.text, bodyPaint)
+          is MarkdownPdfBlock.Code ->
+              drawBlockText(
+                  text = block.text,
+                  paint =
+                      textPaint(
+                          spec,
+                          spec.bodyFontSizeSp * 0.88f,
+                          mono = true,
+                          color = spec.codeTextArgb.toInt(),
+                      ),
+                  indentPx = PDF_DPI / 160f * 4f,
+                  backgroundColor = spec.codeBackgroundArgb.toInt(),
+                  spaceBefore = PDF_DPI / 160f * 3f,
+                  spaceAfter = PDF_DPI / 160f * 7f,
+              )
+          is MarkdownPdfBlock.Quote ->
+              drawBlockText(
+                  text = block.text,
+                  paint = textPaint(spec, spec.bodyFontSizeSp, italic = true),
+                  indentPx = PDF_DPI / 160f * 8f,
+                  backgroundColor = spec.quoteBackgroundArgb.toInt(),
+                  stripeColor = spec.tableBorderArgb.toInt(),
+              )
+          is MarkdownPdfBlock.ListItem -> {
+            val indent = markdownPdfListIndentPx(block.depth, contentRight - contentLeft)
             drawBlockText(
-                text = block.text,
-                paint = textPaint(spec, spec.bodyFontSizeSp, italic = true),
-                indentPx = PDF_DPI / 160f * 8f,
-                backgroundColor = spec.quoteBackgroundArgb.toInt(),
-                stripeColor = spec.tableBorderArgb.toInt(),
-            )
-        is MarkdownPdfBlock.ListItem -> {
-          val indent = block.depth * PDF_DPI / 160f * 12f
-          drawBlockText(
-              text = "${block.marker}  ${block.text}",
-              paint = bodyPaint,
-              indentPx = indent,
-              spaceAfter = PDF_DPI / 160f * 2f,
-          )
-        }
-        is MarkdownPdfBlock.Table -> {
-          block.rows.forEachIndexed { rowIndex, row ->
-            drawBlockText(
-                text = row.joinToString("   |   "),
-                paint = textPaint(spec, spec.bodyFontSizeSp * 0.9f, bold = rowIndex == 0),
-                backgroundColor = if (rowIndex == 0) spec.quoteBackgroundArgb.toInt() else null,
+                text = "${block.marker}  ${block.text}",
+                paint = bodyPaint,
+                indentPx = indent,
                 spaceAfter = PDF_DPI / 160f * 2f,
             )
           }
-          cursorY += PDF_DPI / 160f * 4f
-        }
-        MarkdownPdfBlock.Divider -> {
-          if (cursorY + PDF_DPI / 160f * 8f > contentBottom) nextPage()
-          val rulePaint =
-              Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = spec.tableBorderArgb.toInt()
-                strokeWidth = PDF_DPI / 300f
-              }
-          requireNotNull(page)
-              .canvas
-              .drawLine(contentLeft, cursorY, contentRight, cursorY, rulePaint)
-          cursorY += PDF_DPI / 160f * 8f
+          is MarkdownPdfBlock.Table -> {
+            block.rows.forEachIndexed { rowIndex, row ->
+              drawBlockText(
+                  text = row.joinToString("   |   "),
+                  paint = textPaint(spec, spec.bodyFontSizeSp * 0.9f, bold = rowIndex == 0),
+                  backgroundColor = if (rowIndex == 0) spec.quoteBackgroundArgb.toInt() else null,
+                  spaceAfter = PDF_DPI / 160f * 2f,
+              )
+            }
+            cursorY += PDF_DPI / 160f * 4f
+          }
+          MarkdownPdfBlock.Divider -> {
+            if (cursorY + PDF_DPI / 160f * 8f > contentBottom) nextPage()
+            val rulePaint =
+                Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                  color = spec.tableBorderArgb.toInt()
+                  strokeWidth = PDF_DPI / 300f
+                }
+            requireNotNull(page)
+                .canvas
+                .drawLine(contentLeft, cursorY, contentRight, cursorY, rulePaint)
+            cursorY += PDF_DPI / 160f * 8f
+          }
         }
       }
+      finishPage()
+    } finally {
+      page?.let { activePage ->
+        page = null
+        document.finishPage(activePage)
+      }
     }
-    finishPage()
   }
 
   private fun textPaint(
@@ -443,8 +450,14 @@ internal class MarkdownPdfExporter(private val context: Context) {
   }
 }
 
+internal fun markdownPdfListIndentPx(depth: Int, contentWidthPx: Float): Float {
+  val rawIndent = depth.coerceAtLeast(0) * PDF_DPI / 160f * 12f
+  return min(rawIndent, contentWidthPx.coerceAtLeast(0f) * MAX_LIST_INDENT_RATIO)
+}
+
 private const val PDF_DPI = 300
 private const val POINTS_PER_INCH = 72f
+private const val MAX_LIST_INDENT_RATIO = 0.5f
 private val CODE_FENCE = Regex("^\\s*(`{3,}|~{3,})(.*)$")
 private val HEADING = Regex("^(#{1,6})\\s+(.+?)\\s*#*\\s*$")
 private val HORIZONTAL_RULE = Regex("^(?:\\*\\s*){3,}$|^(?:-\\s*){3,}$|^(?:_\\s*){3,}$")

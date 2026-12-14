@@ -214,11 +214,12 @@ internal fun insertMarkdownAtSelection(
     placeholder: String,
 ): TextFieldValue {
   val text = value.text
-  val start = value.selection.start.coerceIn(0, text.length)
-  val end = value.selection.end.coerceIn(start, text.length)
-  val inserted = "$prefix$placeholder$suffix"
+  val start = value.selection.min.coerceIn(0, text.length)
+  val end = value.selection.max.coerceIn(start, text.length)
+  val middle = if (start < end) text.substring(start, end) else placeholder
+  val inserted = "$prefix$middle$suffix"
   val nextText = text.replaceRange(start, end, inserted)
-  val nextSelection = start + prefix.length + placeholder.length
+  val nextSelection = start + prefix.length + middle.length
   return TextFieldValue(
       text = nextText,
       selection = TextRange(nextSelection.coerceIn(0, nextText.length)),

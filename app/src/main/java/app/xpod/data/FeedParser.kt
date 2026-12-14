@@ -138,7 +138,10 @@ class FeedParser @Inject constructor() {
         "pubdate",
         "dc:date",
         "published",
-        "updated" -> publishedEpochMs = parsePublishedEpochMs(parser.nextText())
+        "updated" -> {
+          val parsed = parsePublishedEpochMs(parser.nextText())
+          if (parsed > 0L) publishedEpochMs = parsed
+        }
         "itunes:duration",
         "duration" -> durationMs = parseDurationMs(parser.nextText())
         "enclosure" -> {

@@ -115,7 +115,10 @@ class ArticleFeedParser @Inject constructor() {
         "pubdate",
         "dc:date",
         "published",
-        "updated" -> published = parseDate(parser.nextText())
+        "updated" -> {
+          val parsed = parseDate(parser.nextText())
+          if (parsed > 0L) published = parsed
+        }
         "image",
         "itunes:image",
         "media:thumbnail" -> image = readImageArtworkUrl(parser) ?: image
@@ -167,8 +170,10 @@ class ArticleFeedParser @Inject constructor() {
     var fullContent = ""
     var id = ""
     var url: String? = null
+    var hasAlternateUrl = false
     var image: String? = null
     var published = 0L
+    var hasPublishedDate = false
     val depth = parser.depth
     while (parser.next() != XmlPullParser.END_DOCUMENT) {
       if (
@@ -191,12 +196,34 @@ class ArticleFeedParser @Inject constructor() {
           val value = readAtomTextConstruct(parser)
           if (fullContent.isBlank()) fullContent = value
         }
-        "published",
-        "updated" -> published = parseDate(parser.nextText())
+        "published" -> {
+          val parsed = parseDate(parser.nextText())
+          if (parsed > 0L) {
+            published = parsed
+            hasPublishedDate = true
+          }
+        }
+        "updated" -> {
+          val parsed = parseDate(parser.nextText())
+          if (parsed > 0L && !hasPublishedDate) published = parsed
+        }
         "author" -> author = parseAuthor(parser)
-        "link" ->
-            if (parser.getAttributeValue(null, "rel") != "self")
-                url = normalizeArticleUrl(parser.getAttributeValue(null, "href"), sourceUrl) ?: url
+        "link" -> {
+          val rel = parser.getAttributeValue(null, "rel")?.trim()
+          val isAlternate = rel.isNullOrEmpty() || rel.equals("alternate", ignoreCase = true)
+          val isSelf = rel.equals("self", ignoreCase = true)
+          if (!isSelf) {
+            val candidate = normalizeArticleUrl(parser.getAttributeValue(null, "href"), sourceUrl)
+            if (candidate != null) {
+              if (isAlternate && !hasAlternateUrl) {
+                url = candidate
+                hasAlternateUrl = true
+              } else if (!hasAlternateUrl && url == null) {
+                url = candidate
+              }
+            }
+          }
+        }
         "icon",
         "logo" -> image = parser.nextText().trim()
       }
@@ -306,9 +333,12 @@ class ArticleFeedParser @Inject constructor() {
     return runCatching {
           val source = sourceUrl?.let(::URI)
           val resolved = source?.resolve(text) ?: URI(text)
+          val scheme = resolved.scheme?.lowercase()
+          if (scheme != "http" && scheme != "https") return@runCatching null
+          if (resolved.host.isNullOrBlank()) return@runCatching null
           if (
               source?.scheme.equals("https", ignoreCase = true) &&
-                  resolved.scheme.equals("http", ignoreCase = true) &&
+                  scheme == "http" &&
                   source?.host.equals(resolved.host, ignoreCase = true)
           ) {
             URI(
@@ -325,6 +355,6 @@ class ArticleFeedParser @Inject constructor() {
             resolved.toString()
           }
         }
-        .getOrDefault(text)
+        .getOrNull()
   }
 }

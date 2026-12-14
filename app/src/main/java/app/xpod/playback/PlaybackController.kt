@@ -473,22 +473,27 @@ constructor(
     }
   }
 
-  suspend fun toggle() = playbackMutationMutex.withLock {
-    controller().let { player ->
-      when {
-        player.playbackState == Player.STATE_ENDED -> {
-          player.seekToDefaultPosition()
-          player.prepare()
-          player.play()
+  suspend fun toggle() {
+    queueRestoreCompleted.await()
+    musicPlaybackSettingsReady.await()
+    playbackMutationMutex.withLock {
+      controller().let { player ->
+        prepareRestoredPlayerIfNeeded(player)
+        when {
+          player.playbackState == Player.STATE_ENDED -> {
+            player.seekToDefaultPosition()
+            player.prepare()
+            player.play()
+          }
+          player.playerError != null -> {
+            player.prepare()
+            player.play()
+          }
+          player.playWhenReady -> player.pause()
+          else -> player.play()
         }
-        player.playerError != null -> {
-          player.prepare()
-          player.play()
-        }
-        player.playWhenReady -> player.pause()
-        else -> player.play()
+        _nowPlaying.value = _nowPlaying.value?.copy(status = player.playbackStatus())
       }
-      _nowPlaying.value = _nowPlaying.value?.copy(status = player.playbackStatus())
     }
   }
 
@@ -496,17 +501,27 @@ constructor(
     controller().pause()
   }
 
-  suspend fun seekTo(positionMs: Long) = playbackMutationMutex.withLock {
-    controller().let { player ->
-      player.seekTo(positionMs)
-      updateProgress(player)
+  suspend fun seekTo(positionMs: Long) {
+    queueRestoreCompleted.await()
+    musicPlaybackSettingsReady.await()
+    playbackMutationMutex.withLock {
+      controller().let { player ->
+        prepareRestoredPlayerIfNeeded(player)
+        player.seekTo(positionMs)
+        updateProgress(player)
+      }
     }
   }
 
-  suspend fun seekBy(deltaMs: Long) = playbackMutationMutex.withLock {
-    controller().let { player ->
-      player.seekTo((player.currentPosition + deltaMs).coerceAtLeast(0L))
-      updateProgress(player)
+  suspend fun seekBy(deltaMs: Long) {
+    queueRestoreCompleted.await()
+    musicPlaybackSettingsReady.await()
+    playbackMutationMutex.withLock {
+      controller().let { player ->
+        prepareRestoredPlayerIfNeeded(player)
+        player.seekTo((player.currentPosition + deltaMs).coerceAtLeast(0L))
+        updateProgress(player)
+      }
     }
   }
 
@@ -535,23 +550,33 @@ constructor(
     }
   }
 
-  suspend fun skipToNext() = playbackMutationMutex.withLock {
-    controller().let { player ->
-      if (player.hasNextMediaItem()) {
-        player.seekToNextMediaItem()
-        player.play()
+  suspend fun skipToNext() {
+    queueRestoreCompleted.await()
+    musicPlaybackSettingsReady.await()
+    playbackMutationMutex.withLock {
+      controller().let { player ->
+        prepareRestoredPlayerIfNeeded(player)
+        if (player.hasNextMediaItem()) {
+          player.seekToNextMediaItem()
+          player.play()
+        }
       }
     }
   }
 
-  suspend fun skipToPrevious() = playbackMutationMutex.withLock {
-    controller().let { player ->
-      if (player.currentPosition > 3_000L || !player.hasPreviousMediaItem()) {
-        player.seekTo(0L)
-      } else {
-        player.seekToPreviousMediaItem()
+  suspend fun skipToPrevious() {
+    queueRestoreCompleted.await()
+    musicPlaybackSettingsReady.await()
+    playbackMutationMutex.withLock {
+      controller().let { player ->
+        prepareRestoredPlayerIfNeeded(player)
+        if (player.currentPosition > 3_000L || !player.hasPreviousMediaItem()) {
+          player.seekTo(0L)
+        } else {
+          player.seekToPreviousMediaItem()
+        }
+        player.play()
       }
-      player.play()
     }
   }
 
@@ -605,13 +630,63 @@ constructor(
     )
   }
 
-  private fun synchronizeActivePlayback(player: MediaController) {
-    val mediaId = player.currentMediaItem?.mediaId ?: return
+  private suspend fun prepareRestoredPlayerIfNeeded(player: MediaController) {
+    if (player.mediaItemCount > 0 || _queue.value.items.isEmpty()) return
+    restoredQueueApplied = true
+    ensurePlayerQueue(player)
     val queue = _queue.value
-    val item = queue.items.firstOrNull { it.id == mediaId } ?: return
-    _queue.value = queue.copy(currentMediaId = mediaId, mediaType = item.mediaType)
-    _nowPlaying.value = nowPlayingSnapshot(player, item)
+    val mediaType = queue.mediaType ?: queue.items.first().mediaType
+    val speed = if (mediaType == PlaybackMediaType.Podcast) settings.defaultSpeed.first() else 1f
+    applyPlaybackSettings(player, mediaType, _musicPlaybackSettings.value)
+    player.setPlaybackSpeed(speed)
+    player.prepare()
+    val currentItem =
+        player.currentMediaItem?.mediaId?.let { id -> queue.items.firstOrNull { it.id == id } }
+            ?: queue.items.firstOrNull { it.id == queue.currentMediaId }
+            ?: queue.items.first()
+    _queue.value = queue.copy(currentMediaId = currentItem.id, mediaType = mediaType)
+    _nowPlaying.value = nowPlayingSnapshot(player, currentItem)
+  }
+
+  private suspend fun synchronizeActivePlayback(player: MediaController) {
+    val currentMediaItem = player.currentMediaItem ?: return
+    val mediaId = currentMediaItem.mediaId
+    val queue = _queue.value
+    val existingItem = queue.items.firstOrNull { it.id == mediaId }
+    if (existingItem != null) {
+      _queue.value = queue.copy(currentMediaId = mediaId, mediaType = existingItem.mediaType)
+      _nowPlaying.value = nowPlayingSnapshot(player, existingItem)
+    } else {
+      val (rebuiltQueue, currentItem) = rebuildQueueFromPlayer(player, currentMediaItem)
+      restoredQueueApplied = true
+      _queue.value = rebuiltQueue
+      _nowPlaying.value = nowPlayingSnapshot(player, currentItem)
+    }
     startProgressUpdates()
+  }
+
+  private suspend fun rebuildQueueFromPlayer(
+      player: MediaController,
+      currentMediaItem: MediaItem,
+  ): Pair<PlaybackQueue, PlaybackItem> {
+    val playerItems = (0 until player.mediaItemCount).map(player::getMediaItemAt)
+    val items =
+        if (playerItems.isNotEmpty()) {
+          playerItems.map { resolvePlayerItem(it) }
+        } else {
+          listOf(resolvePlayerItem(currentMediaItem))
+        }
+    val currentItem =
+        items.firstOrNull { it.id == currentMediaItem.mediaId }
+            ?: resolvePlayerItem(currentMediaItem)
+    val finalItems = if (items.any { it.id == currentItem.id }) items else items + currentItem
+    return PlaybackQueue(finalItems, currentItem.id, currentItem.mediaType) to currentItem
+  }
+
+  private suspend fun resolvePlayerItem(mediaItem: MediaItem): PlaybackItem {
+    val mediaId = mediaItem.mediaId
+    val mediaType = PlaybackMediaType.fromMediaId(mediaId)
+    return resolve(PlaybackReference(mediaId, mediaType)) ?: fallbackPlaybackItem(mediaItem)
   }
 
   private fun updateMusicPlaybackSettings(playbackSettings: MusicPlaybackSettings) {
@@ -636,7 +711,15 @@ constructor(
     }
     val queue = _queue.value
     val itemIndex = queue.items.indexOfFirst { it.id == mediaItem.mediaId }
-    val item = queue.items.getOrNull(itemIndex) ?: return
+    if (itemIndex < 0) {
+      val (rebuiltQueue, currentItem) = rebuildQueueFromPlayer(player, mediaItem)
+      restoredQueueApplied = true
+      _queue.value = rebuiltQueue
+      _nowPlaying.value = nowPlayingSnapshot(player, currentItem)
+      startProgressUpdates()
+      return
+    }
+    val item = queue.items[itemIndex]
     val requestedAction =
         if (queue.mediaType == PlaybackMediaType.Music) QueueTransitionAction.Keep
         else queueTransitionAction(reason, itemIndex)
@@ -871,6 +954,20 @@ internal fun Int.toMusicRepeatMode(): MusicRepeatMode =
       Player.REPEAT_MODE_ONE -> MusicRepeatMode.One
       else -> MusicRepeatMode.Off
     }
+
+internal fun fallbackPlaybackItem(mediaItem: MediaItem): PlaybackItem {
+  val mediaId = mediaItem.mediaId
+  val metadata = mediaItem.mediaMetadata
+  return PlaybackItem(
+      id = mediaId,
+      mediaType = PlaybackMediaType.fromMediaId(mediaId),
+      title = metadata.title?.toString().orEmpty().ifBlank { mediaId },
+      subtitle = metadata.artist?.toString().orEmpty(),
+      uri = mediaItem.localConfiguration?.uri?.toString().orEmpty(),
+      artworkUri = metadata.artworkUri?.toString(),
+      durationMs = metadata.durationMs?.takeIf { it > 0L },
+  )
+}
 
 internal fun playbackDuration(playerDurationMs: Long, itemDurationMs: Long?): Long =
     playerDurationMs.takeIf { it > 0L } ?: itemDurationMs?.takeIf { it > 0L } ?: 0L

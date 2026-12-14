@@ -6,9 +6,13 @@ import app.xpod.data.reader.EpubBookParser
 import app.xpod.data.reader.EpubSpineItem
 import app.xpod.data.reader.PdfRendererDocument
 import app.xpod.data.reader.ReaderChapter
+import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -69,8 +73,19 @@ constructor(
 
   suspend fun openPdfDocument(bookId: String): PdfRendererDocument {
     requireBookFormat(bookId, BookFormat.PDF)
-    return withContext(Dispatchers.IO) {
-      PdfRendererDocument.open(localBooks.openFileDescriptor(bookId))
+    val opened = AtomicReference<PdfRendererDocument?>(null)
+    return try {
+      withContext(Dispatchers.IO) {
+        val document = PdfRendererDocument.open(localBooks.openFileDescriptor(bookId))
+        opened.set(document)
+        currentCoroutineContext().ensureActive()
+        document
+      }
+    } catch (error: Throwable) {
+      opened.getAndSet(null)?.let { document ->
+        withContext(NonCancellable + Dispatchers.IO) { runCatching { document.close() } }
+      }
+      throw error
     }
   }
 

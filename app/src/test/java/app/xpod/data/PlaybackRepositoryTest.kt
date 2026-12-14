@@ -18,16 +18,28 @@ class PlaybackRepositoryTest {
   }
 
   @Test
-  fun stalePlaybackSnapshotsAreIgnored() {
+  fun stalePlaybackSnapshotsAreIgnoredWhileSameMsAndClockRollbackArePersisted() {
     assertTrue(
         shouldPersistPlaybackSnapshot(previousUpdatedAtEpochMs = null, capturedAtEpochMs = 1L)
     )
     assertTrue(shouldPersistPlaybackSnapshot(previousUpdatedAtEpochMs = 1L, capturedAtEpochMs = 2L))
+    assertTrue(shouldPersistPlaybackSnapshot(previousUpdatedAtEpochMs = 2L, capturedAtEpochMs = 2L))
+    assertFalse(
+        shouldPersistPlaybackSnapshot(
+            previousUpdatedAtEpochMs = 2L,
+            capturedAtEpochMs = 1L,
+            nowEpochMs = 2L,
+        )
+    )
     assertFalse(
         shouldPersistPlaybackSnapshot(previousUpdatedAtEpochMs = 2L, capturedAtEpochMs = 1L)
     )
-    assertFalse(
-        shouldPersistPlaybackSnapshot(previousUpdatedAtEpochMs = 2L, capturedAtEpochMs = 2L)
+    assertTrue(
+        shouldPersistPlaybackSnapshot(
+            previousUpdatedAtEpochMs = 5_000L,
+            capturedAtEpochMs = 4_000L,
+            nowEpochMs = 4_000L,
+        )
     )
   }
 }

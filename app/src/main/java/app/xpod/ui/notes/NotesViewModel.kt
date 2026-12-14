@@ -82,6 +82,7 @@ data class NoteEditorUiState(
     val attachmentUris: Map<String, Uri> = emptyMap(),
     val pendingImageInsertion: NoteImageInsertion? = null,
     val isAttachingImage: Boolean = false,
+    val contentRevision: Long = 0L,
 )
 
 data class NoteImageInsertion(val markdownReference: String, val altText: String)
@@ -104,6 +105,7 @@ constructor(
   private val showBackupHint = MutableStateFlow(false)
   private val editor = MutableStateFlow<NoteEditorUiState?>(null)
   private val saveMutex = Mutex()
+  private var nextContentRevision = 0L
   private var openNoteJob: Job? = null
   private var saveJob: Job? = null
   private var maxSaveJob: Job? = null
@@ -176,7 +178,7 @@ constructor(
   fun createNote(onCreated: (Long) -> Unit) {
     viewModelScope.launch {
       val id =
-          runCatching {
+          runCatchingCancellable {
                 val selection = settings.markdownThemeSelection.first()
                 val customThemeIds = settings.markdownCustomThemes.first().map { it.id }.toSet()
                 val validSelection =
@@ -265,6 +267,7 @@ constructor(
                 customThemeId = customTheme?.id,
                 customTheme = customTheme,
                 attachmentUris = attachmentUris,
+                contentRevision = ++nextContentRevision,
             )
       }
     }
@@ -272,12 +275,20 @@ constructor(
 
   fun closeEditor() {
     openNoteJob?.cancel()
-    openNoteJob = null
-    viewModelScope.launch {
-      saveJob?.cancel()
-      maxSaveJob?.cancel()
-      persistEditor()
-      editor.value = null
+    val closingNoteId = editor.value?.id
+    openNoteJob = viewModelScope.launch {
+      val saved = flushActiveEditor()
+      val current = editor.value
+      if (closingNoteId != null && current?.id == closingNoteId) {
+        if (saved) {
+          runCatchingCancellable {
+            repository.pruneUnreferencedAttachments(current.id, current.content)
+          }
+        }
+        if (editor.value?.id == closingNoteId) {
+          editor.value = null
+        }
+      }
     }
   }
 
@@ -448,11 +459,7 @@ constructor(
   }
 
   fun flushEditor() {
-    viewModelScope.launch {
-      saveJob?.cancel()
-      maxSaveJob?.cancel()
-      persistEditor()
-    }
+    viewModelScope.launch { flushActiveEditor() }
   }
 
   fun exportMarkdown(noteId: Long, target: Uri) {
@@ -468,20 +475,26 @@ constructor(
   }
 
   fun exportZip(target: Uri) {
+    if (isExporting.value) return
     viewModelScope.launch {
+      if (isExporting.value) return@launch
       isExporting.value = true
-      runCatching {
-            repository.exportZip(
-                allNotes = repository.all(),
-                target = target,
-                exportedAtEpochMs = clock.millis(),
-                appVersion = BuildConfig.VERSION_NAME,
-                customThemes = settings.markdownCustomThemes.first(),
-            )
-          }
-          .onSuccess { showStatus(R.string.notes_zip_exported) }
-          .onFailure { showError(R.string.notes_export_failed) }
-      isExporting.value = false
+      try {
+        runCatchingCancellable {
+              flushActiveEditor()
+              repository.exportZip(
+                  allNotes = repository.all(),
+                  target = target,
+                  exportedAtEpochMs = clock.millis(),
+                  appVersion = BuildConfig.VERSION_NAME,
+                  customThemes = settings.markdownCustomThemes.first(),
+              )
+            }
+            .onSuccess { showStatus(R.string.notes_zip_exported) }
+            .onFailure { showError(R.string.notes_export_failed) }
+      } finally {
+        isExporting.value = false
+      }
     }
   }
 
@@ -495,13 +508,19 @@ constructor(
 
   fun shareMarkdownText(noteId: Long, onReady: (String) -> Unit) {
     viewModelScope.launch {
+      if (editor.value?.id == noteId) {
+        flushActiveEditor()
+      }
       repository.find(noteId)?.let { onReady(it.content) } ?: showError(R.string.note_not_found)
     }
   }
 
   fun prepareMarkdownShareFile(noteId: Long, onReady: (Uri) -> Unit) {
     viewModelScope.launch {
-      runCatching {
+      runCatchingCancellable {
+            if (editor.value?.id == noteId) {
+              flushActiveEditor()
+            }
             val note = requireNotNull(repository.find(noteId)) { "Note no longer exists" }
             val directory = File(context.cacheDir, "shared-notes")
             val file =
@@ -519,7 +538,12 @@ constructor(
 
   fun deleteNote(id: Long) {
     viewModelScope.launch {
-      runCatching { repository.delete(id) }
+      if (editor.value?.id == id) {
+        openNoteJob?.cancel()
+        saveJob?.cancel()
+        maxSaveJob?.cancel()
+      }
+      runCatchingCancellable { repository.delete(id) }
           .onSuccess {
             if (editor.value?.id == id) editor.value = null
             showStatus(R.string.note_deleted)
@@ -529,21 +553,30 @@ constructor(
   }
 
   private fun export(noteId: Long, action: suspend (LocalMarkdownNoteEntity) -> Unit) {
+    if (isExporting.value) return
     viewModelScope.launch {
+      if (isExporting.value) return@launch
       isExporting.value = true
-      runCatching {
-            if (editor.value?.id == noteId) {
-              saveJob?.cancel()
-              maxSaveJob?.cancel()
-              persistEditor()
+      try {
+        runCatchingCancellable {
+              if (editor.value?.id == noteId) {
+                flushActiveEditor()
+              }
+              val note = requireNotNull(repository.find(noteId)) { "Note no longer exists" }
+              action(note)
             }
-            val note = requireNotNull(repository.find(noteId)) { "Note no longer exists" }
-            action(note)
-          }
-          .onSuccess { showStatus(R.string.note_exported) }
-          .onFailure { showError(R.string.notes_export_failed) }
-      isExporting.value = false
+            .onSuccess { showStatus(R.string.note_exported) }
+            .onFailure { showError(R.string.notes_export_failed) }
+      } finally {
+        isExporting.value = false
+      }
     }
+  }
+
+  private suspend fun flushActiveEditor(): Boolean {
+    saveJob?.cancel()
+    maxSaveJob?.cancel()
+    return persistEditor()
   }
 
   private fun scheduleSave() {
@@ -561,27 +594,38 @@ constructor(
     }
   }
 
-  private suspend fun persistEditor() {
-    saveMutex.withLock {
-      val current = editor.value ?: return
-      editor.value = current.copy(isSaving = true)
-      runCatching {
-            if (
-                !repository.save(
-                    current.id,
-                    current.title,
-                    current.content,
-                    clock.millis(),
-                    themeSelection = MarkdownThemeSelection(current.theme, current.customThemeId),
-                )
-            ) {
-              showError(R.string.note_save_missing)
+  private suspend fun persistEditor(): Boolean {
+    return saveMutex.withLock {
+      val current = editor.value ?: return false
+      editor.update { state ->
+        if (state?.id == current.id) state.copy(isSaving = true) else state
+      }
+      var saved = false
+      try {
+        runCatchingCancellable {
+              if (
+                  !repository.save(
+                      current.id,
+                      current.title,
+                      current.content,
+                      clock.millis(),
+                      themeSelection = MarkdownThemeSelection(current.theme, current.customThemeId),
+                  )
+              ) {
+                showError(R.string.note_save_missing)
+              } else {
+                saved = true
+              }
             }
-          }
-          .onFailure {
-            showError(R.string.note_save_failed)
-          }
-      editor.value = editor.value?.copy(isSaving = false)
+            .onFailure {
+              showError(R.string.note_save_failed)
+            }
+      } finally {
+        editor.update { state ->
+          if (state?.id == current.id) state.copy(isSaving = false) else state
+        }
+      }
+      saved
     }
   }
 

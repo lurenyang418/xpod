@@ -9,14 +9,20 @@ import java.io.Closeable
 import java.io.File
 import java.io.FileOutputStream
 import java.io.InputStream
+import java.io.StringReader
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
 import java.util.Locale
 import java.util.zip.ZipFile
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Element
+import org.jsoup.nodes.TextNode
+import org.xml.sax.EntityResolver
+import org.xml.sax.InputSource
 
 @Singleton
 class EpubBookParser(
@@ -41,6 +47,7 @@ class EpubBookParser(
           val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
           var total = 0L
           while (true) {
+            currentCoroutineContext().ensureActive()
             val count = input.read(buffer)
             if (count <= 0) break
             total += count
@@ -108,7 +115,7 @@ class EpubBookParser(
         }
     if (spine.isEmpty()) error("EPUB has no readable spine")
     val chapterIndexes =
-        spine.mapIndexed { index, item -> normalizePath(item.href) to index }.toMap()
+        spine.mapIndexed { index, item -> normalizeZipPath(item.href) to index }.toMap()
     val navigationItem =
         packageDocument.elements("item").firstOrNull { item ->
           item.attr("properties").split(Regex("\\s+")).any { it.equals("nav", true) } ||
@@ -150,7 +157,7 @@ class EpubBookParser(
       spineIndex: Int,
   ): ReaderChapter {
     val bytes = archive.readRequiredEntry(spineItem.href)
-    val document = Jsoup.parse(bytes.toString(StandardCharsets.UTF_8), spineItem.href)
+    val document = Jsoup.parse(ByteArrayInputStream(bytes), null, spineItem.href)
     val blocks = buildBlocks(document.body(), spineItem.href)
     val title =
         document
@@ -183,18 +190,58 @@ class EpubBookParser(
 
   private fun buildBlocks(root: Element, chapterHref: String): List<ReaderBlock> {
     val blocks = mutableListOf<ReaderBlock>()
-    root.children().forEach { appendBlock(it, chapterHref, blocks) }
+    appendChildNodes(root, chapterHref, blocks, depth = 0)
     if (blocks.isEmpty()) {
       root.text().trim().takeIf(String::isNotBlank)?.let { blocks += ReaderBlock.Text(it) }
     }
     return blocks
   }
 
+  private fun appendChildNodes(
+      parent: Element,
+      chapterHref: String,
+      blocks: MutableList<ReaderBlock>,
+      depth: Int,
+  ) {
+    val inlineBuffer = StringBuilder()
+
+    fun flushInline() {
+      val text = inlineBuffer.toString().trim()
+      inlineBuffer.setLength(0)
+      if (text.isNotBlank()) blocks += ReaderBlock.Text(text)
+    }
+
+    parent.childNodes().forEach { node ->
+      when (node) {
+        is TextNode -> inlineBuffer.append(node.text())
+        is Element -> {
+          val tag = node.tagName().lowercase(Locale.ROOT)
+          when {
+            tag == "br" -> if (inlineBuffer.isNotBlank()) inlineBuffer.append('\n')
+            tag in IGNORED_TAGS -> Unit
+            tag in INLINE_TAGS && node.selectFirst(BLOCK_OR_MEDIA_SELECTOR) == null ->
+                inlineBuffer.append(node.text())
+            else -> {
+              flushInline()
+              appendBlock(node, chapterHref, blocks, depth + 1)
+            }
+          }
+        }
+      }
+    }
+    flushInline()
+  }
+
   private fun appendBlock(
       element: Element,
       chapterHref: String,
       blocks: MutableList<ReaderBlock>,
+      depth: Int,
   ) {
+    if (depth >= MAX_HTML_DEPTH) {
+      element.text().trim().takeIf(String::isNotBlank)?.let { blocks += ReaderBlock.Text(it) }
+      return
+    }
     when (element.tagName().lowercase(Locale.ROOT)) {
       "h1",
       "h2",
@@ -236,11 +283,10 @@ class EpubBookParser(
       "style",
       "noscript" -> Unit
       else -> {
-        val children = element.children()
-        if (children.isEmpty()) {
+        if (element.children().isEmpty()) {
           element.text().trim().takeIf(String::isNotBlank)?.let { blocks += ReaderBlock.Text(it) }
         } else {
-          children.forEach { appendBlock(it, chapterHref, blocks) }
+          appendChildNodes(element, chapterHref, blocks, depth)
         }
       }
     }
@@ -343,7 +389,7 @@ class EpubBookParser(
       navigationHref: String,
       chapterIndexes: Map<String, Int>,
   ): List<ReaderTocEntry> {
-    val document = Jsoup.parse(bytes.toString(StandardCharsets.UTF_8), navigationHref)
+    val document = Jsoup.parse(ByteArrayInputStream(bytes), null, navigationHref)
     val nav =
         document.select("nav").firstOrNull { element ->
           element.attr("epub:type").split(Regex("\\s+")).any { it.equals("toc", true) } ||
@@ -397,34 +443,28 @@ class EpubBookParser(
     private val document = createDocument(bytes)
 
     private fun createDocument(bytes: ByteArray): org.w3c.dom.Document {
-      val xml = bytes.toString(StandardCharsets.UTF_8)
-      require(!xml.contains("<!DOCTYPE", ignoreCase = true)) {
-        "EPUB XML must not contain a DOCTYPE declaration"
-      }
-      return javax.xml.parsers.DocumentBuilderFactory.newInstance()
-          .apply {
-            isNamespaceAware = true
-            setFeatureIfSupported(
-                "http://apache.org/xml/features/disallow-doctype-decl",
-                true,
-            )
-            setFeatureIfSupported(
-                "http://xml.org/sax/features/external-general-entities",
-                false,
-            )
-            setFeatureIfSupported(
-                "http://xml.org/sax/features/external-parameter-entities",
-                false,
-            )
-            setFeatureIfSupported(
-                "http://apache.org/xml/features/nonvalidating/load-external-dtd",
-                false,
-            )
-            runCatching { isXIncludeAware = false }
-            runCatching { isExpandEntityReferences = false }
-          }
-          .newDocumentBuilder()
-          .parse(ByteArrayInputStream(bytes))
+      val builder =
+          javax.xml.parsers.DocumentBuilderFactory.newInstance()
+              .apply {
+                isNamespaceAware = true
+                setFeatureIfSupported(
+                    "http://xml.org/sax/features/external-general-entities",
+                    false,
+                )
+                setFeatureIfSupported(
+                    "http://xml.org/sax/features/external-parameter-entities",
+                    false,
+                )
+                setFeatureIfSupported(
+                    "http://apache.org/xml/features/nonvalidating/load-external-dtd",
+                    false,
+                )
+                runCatching { isXIncludeAware = false }
+                runCatching { isExpandEntityReferences = false }
+              }
+              .newDocumentBuilder()
+      builder.setEntityResolver(EntityResolver { _, _ -> InputSource(StringReader("")) })
+      return builder.parse(ByteArrayInputStream(bytes))
     }
 
     private fun javax.xml.parsers.DocumentBuilderFactory.setFeatureIfSupported(
@@ -451,24 +491,50 @@ class EpubBookParser(
     const val ARCHIVE_FILE_PREFIX = "xpod-epub-"
     const val MAX_ARCHIVE_BYTES = 256L * 1024L * 1024L
     const val MAX_TOC_DEPTH = 32
+    const val MAX_HTML_DEPTH = 64
+    val IGNORED_TAGS = setOf("script", "style", "noscript")
+    val INLINE_TAGS =
+        setOf(
+            "a",
+            "abbr",
+            "b",
+            "bdi",
+            "bdo",
+            "cite",
+            "code",
+            "data",
+            "del",
+            "dfn",
+            "em",
+            "i",
+            "ins",
+            "kbd",
+            "mark",
+            "q",
+            "rp",
+            "rt",
+            "ruby",
+            "s",
+            "samp",
+            "small",
+            "span",
+            "strong",
+            "sub",
+            "sup",
+            "time",
+            "u",
+            "var",
+            "wbr",
+        )
+    const val BLOCK_OR_MEDIA_SELECTOR =
+        "img, image, svg, p, h1, h2, h3, h4, h5, h6, pre, ul, ol, blockquote, hr, div, section, article, table"
 
-    fun normalizePath(path: String): String {
-      val decoded = decodeEpubPath(path.substringBefore('#'))
-      val parts = decoded.replace('\\', '/').split('/')
-      val stack = ArrayDeque<String>()
-      parts.forEach { part ->
-        when (part) {
-          "",
-          "." -> Unit
-          ".." -> if (stack.isNotEmpty()) stack.removeLast()
-          else -> stack.addLast(part)
-        }
-      }
-      return stack.joinToString("/")
+    fun resolvePath(baseDir: String, href: String): String {
+      val decodedHref = decodeEpubPath(href.substringBefore('#'))
+      return normalizeZipPath(
+          listOf(baseDir.trim('/'), decodedHref).filter(String::isNotBlank).joinToString("/")
+      )
     }
-
-    fun resolvePath(baseDir: String, href: String): String =
-        normalizePath(listOf(baseDir.trim('/'), href).filter(String::isNotBlank).joinToString("/"))
   }
 }
 
@@ -479,7 +545,7 @@ class EpubArchive internal constructor(private val file: File) : Closeable {
       readEntry(path) ?: error("EPUB entry not found: $path")
 
   fun readEntry(path: String): ByteArray? {
-    val entry = zipFile.getEntry(normalizePath(path)) ?: return null
+    val entry = zipFile.getEntry(normalizeZipPath(path)) ?: return null
     if (entry.isDirectory) return null
     if (entry.size > MAX_ENTRY_BYTES) error("EPUB entry exceeds resource limit")
     zipFile.getInputStream(entry).use { input ->
@@ -504,22 +570,21 @@ class EpubArchive internal constructor(private val file: File) : Closeable {
 
   private companion object {
     const val MAX_ENTRY_BYTES = 16L * 1024L * 1024L
+  }
+}
 
-    fun normalizePath(path: String): String {
-      val decoded = decodeEpubPath(path.substringBefore('#'))
-      val parts = decoded.replace('\\', '/').split('/')
-      val stack = ArrayDeque<String>()
-      parts.forEach { part ->
-        when (part) {
-          "",
-          "." -> Unit
-          ".." -> if (stack.isNotEmpty()) stack.removeLast()
-          else -> stack.addLast(part)
-        }
-      }
-      return stack.joinToString("/")
+private fun normalizeZipPath(path: String): String {
+  val parts = path.substringBefore('#').replace('\\', '/').split('/')
+  val stack = ArrayDeque<String>()
+  parts.forEach { part ->
+    when (part) {
+      "",
+      "." -> Unit
+      ".." -> if (stack.isNotEmpty()) stack.removeLast()
+      else -> stack.addLast(part)
     }
   }
+  return stack.joinToString("/")
 }
 
 // Tolerate malformed percent-encoding: a single bad href should degrade to its literal

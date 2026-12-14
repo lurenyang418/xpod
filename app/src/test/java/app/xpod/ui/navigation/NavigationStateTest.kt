@@ -5,6 +5,7 @@ import app.xpod.data.AppTab
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NavigationStateTest {
@@ -175,14 +176,37 @@ class NavigationStateTest {
   }
 
   @Test
-  fun savedStateRoundTripRestoresOnlyRouteAndPodcastSubView() {
+  fun openingEpisodeClosesFullPlayer() {
+    val state = MainNavigationState(destination = AppRoute.Podcasts, fullPlayer = true)
+
+    val updated = reduceNavigation(state, NavigationAction.OpenEpisode("episode-1"))
+
+    assertEquals("episode-1", updated.selectedEpisodeId)
+    assertFalse(updated.fullPlayer)
+  }
+
+  @Test
+  fun clearingArticleSelectionRemovesArticleFromNavigation() {
+    val state = MainNavigationState(destination = AppRoute.Reader, selectedArticleId = "article-1")
+
+    val updated = reduceNavigation(state, NavigationAction.ClearArticleSelection)
+
+    assertNull(updated.selectedArticleId)
+    assertEquals(AppRoute.Reader, updated.destination)
+  }
+
+  @Test
+  fun savedStateRoundTripRestoresRouteSubViewAndActiveDetails() {
     val savedStateHandle = SavedStateHandle()
     persistNavigationState(
         savedStateHandle,
         MainNavigationState(
             destination = AppRoute.Reader,
-            podcast = PodcastNavigationState(PodcastSubView.Library),
-            selectedEpisodeId = "episode",
+            podcast = PodcastNavigationState(PodcastSubView.Library, "podcast-1"),
+            selectedEpisodeId = "episode-1",
+            selectedArticleId = "article-1",
+            selectedBookId = "book-1",
+            selectedNoteId = 7L,
             fullPlayer = true,
         ),
     )
@@ -191,9 +215,12 @@ class NavigationStateTest {
 
     assertEquals(AppRoute.Reader, restored.destination)
     assertEquals(PodcastSubView.Library, restored.podcast.subView)
-    assertNull(restored.podcast.selectedPodcastId)
-    assertNull(restored.selectedEpisodeId)
-    assertFalse(restored.fullPlayer)
+    assertEquals("podcast-1", restored.podcast.selectedPodcastId)
+    assertEquals("episode-1", restored.selectedEpisodeId)
+    assertEquals("article-1", restored.selectedArticleId)
+    assertEquals("book-1", restored.selectedBookId)
+    assertEquals(7L, restored.selectedNoteId)
+    assertTrue(restored.fullPlayer)
   }
 
   @Test

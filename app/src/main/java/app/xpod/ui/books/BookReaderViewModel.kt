@@ -78,12 +78,13 @@ constructor(
   private var openJob: Job? = null
   private var progressJob: Job? = null
   private var cleanupJob: Job? = null
-  private var pdfDocument: PdfRendererDocument? = null
+  @Volatile private var pdfDocument: PdfRendererDocument? = null
   private val pendingProgress = AtomicReference<PendingProgress?>(null)
   private val resourceCache =
       object : LruCache<String, ByteArray>(MAX_RESOURCE_CACHE_BYTES) {
         override fun sizeOf(key: String, value: ByteArray): Int = value.size
       }
+  private val readingSessionLock = Any()
   private var readingSeconds = 0L
   private var readingSessionStartedAtElapsedMs: Long? = null
 
@@ -103,18 +104,19 @@ constructor(
     progressJob = null
     val previousDocument = pdfDocument
     pdfDocument = null
+    val previousCleanupJob = cleanupJob
     val transitionCleanup =
-        cleanupJob?.takeIf { it.isActive }
-            ?: scheduleCleanup(previousOpenJob, previousProgressJob, previousDocument).also {
-              cleanupJob = it
-            }
+        scheduleCleanup(previousCleanupJob, previousOpenJob, previousProgressJob, previousDocument)
+            .also { cleanupJob = it }
     synchronized(resourceCache) { resourceCache.evictAll() }
     openJob = viewModelScope.launch {
       transitionCleanup.join()
       if (cleanupJob === transitionCleanup) cleanupJob = null
       pendingProgress.set(null)
-      readingSeconds = 0L
-      readingSessionStartedAtElapsedMs = null
+      synchronized(readingSessionLock) {
+        readingSeconds = 0L
+        readingSessionStartedAtElapsedMs = null
+      }
       readerState.value =
           BookReaderUiState(
               bookId = bookId,
@@ -178,7 +180,7 @@ constructor(
           }
           .fold(
               { opened ->
-                readingSeconds = opened.readingSeconds
+                synchronized(readingSessionLock) { readingSeconds = opened.readingSeconds }
                 readerState.value = opened
                 startReadingSession()
               },
@@ -290,20 +292,27 @@ constructor(
 
   fun stopReadingSession() {
     progressJob?.cancel()
-    val hadSession = readingSessionStartedAtElapsedMs != null
-    if (hadSession) {
-      // Fold the elapsed time in synchronously so a quick return to the foreground can
-      // start a fresh session without racing the asynchronous flush below.
-      accumulateReadingTime()
-      readingSessionStartedAtElapsedMs = null
-    }
+    val hadSession =
+        synchronized(readingSessionLock) {
+          val active = readingSessionStartedAtElapsedMs != null
+          if (active) {
+            // Fold the elapsed time in synchronously so a quick return to the foreground can
+            // start a fresh session without racing the asynchronous flush below.
+            accumulateReadingTimeLocked()
+            readingSessionStartedAtElapsedMs = null
+          }
+          active
+        }
     if (pendingProgress.get() == null && !hadSession) return
     progressJob = viewModelScope.launch { flushProgressNow() }
   }
 
   fun startReadingSession() {
-    if (readerState.value.book != null && readingSessionStartedAtElapsedMs == null) {
-      readingSessionStartedAtElapsedMs = SystemClock.elapsedRealtime()
+    if (readerState.value.book == null) return
+    synchronized(readingSessionLock) {
+      if (readingSessionStartedAtElapsedMs == null) {
+        readingSessionStartedAtElapsedMs = SystemClock.elapsedRealtime()
+      }
     }
   }
 
@@ -316,9 +325,9 @@ constructor(
     progressJob = null
     val previousDocument = pdfDocument
     pdfDocument = null
-    if (cleanupJob?.isActive != true) {
-      cleanupJob = scheduleCleanup(previousOpenJob, previousProgressJob, previousDocument)
-    }
+    val previousCleanupJob = cleanupJob
+    cleanupJob =
+        scheduleCleanup(previousCleanupJob, previousOpenJob, previousProgressJob, previousDocument)
   }
 
   suspend fun loadResource(resourceKey: String): ByteArray? {
@@ -383,7 +392,6 @@ constructor(
 
   override fun onCleared() {
     closeReaderResources()
-    super.onCleared()
   }
 
   private companion object {
@@ -398,12 +406,15 @@ constructor(
         else -> null
       }
 
-  private fun accumulateReadingTime(): Long {
+  private fun accumulateReadingTime(): Long =
+      synchronized(readingSessionLock) { accumulateReadingTimeLocked() }
+
+  private fun accumulateReadingTimeLocked(): Long {
     val started = readingSessionStartedAtElapsedMs ?: return readingSeconds
-    val elapsedMs = (SystemClock.elapsedRealtime() - started).coerceAtLeast(0L)
+    val now = SystemClock.elapsedRealtime()
+    val elapsedMs = (now - started).coerceAtLeast(0L)
     readingSeconds += elapsedMs / 1_000L
-    readingSessionStartedAtElapsedMs =
-        SystemClock.elapsedRealtime() - (elapsedMs % 1_000L).coerceAtLeast(0L)
+    readingSessionStartedAtElapsedMs = now - (elapsedMs % 1_000L)
     return readingSeconds
   }
 
@@ -423,18 +434,21 @@ constructor(
           savedModifiedEpochMs == currentModifiedEpochMs
 
   private fun scheduleCleanup(
+      previousCleanupJob: Job?,
       oldOpenJob: Job?,
       oldProgressJob: Job?,
       oldDocument: PdfRendererDocument?,
   ): Job =
       applicationScope.launch(Dispatchers.IO) {
+        previousCleanupJob?.join()
         oldOpenJob?.join()
         oldProgressJob?.join()
         runCatching { flushProgressNow() }
-        readingSessionStartedAtElapsedMs = null
+        synchronized(readingSessionLock) { readingSessionStartedAtElapsedMs = null }
         runCatching { oldDocument?.close() }
-        runCatching { pdfDocument?.close() }
+        val lingeringDocument = pdfDocument
         pdfDocument = null
+        runCatching { lingeringDocument?.close() }
         runCatching { content.closeActiveEpub() }
       }
 }

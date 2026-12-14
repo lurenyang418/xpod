@@ -32,6 +32,11 @@
     <string name="no_articles_match">No articles match these filters</string>
     <string name="no_article_content">This feed did not provide article content.</string>
     <string name="refresh_articles">Refresh articles</string>
+    <string name="articles_refreshed">Articles refreshed</string>
+    <plurals name="article_feeds_refreshed">
+        <item quantity="one">Refreshed %1$d article feed</item>
+        <item quantity="other">Refreshed %1$d article feeds</item>
+    </plurals>
     <string name="open_original">Open original</string>
     <string name="back_to_reader">Back to reader</string>
     <string name="open_in_browser">Open in browser</string>
@@ -51,6 +56,11 @@
     <string name="unknown_author">Unknown author</string>
     <string name="refresh_feed">Refresh feed</string>
     <string name="refresh_all_podcasts">Refresh all podcasts</string>
+    <string name="podcast_refreshed">Podcast refreshed</string>
+    <plurals name="podcasts_refreshed">
+        <item quantity="one">Refreshed %1$d podcast</item>
+        <item quantity="other">Refreshed %1$d podcasts</item>
+    </plurals>
     <plurals name="podcasts_refreshed_with_failures">
         <item quantity="one">Refreshed %1$d of %2$d podcasts (%3$d failed)</item>
         <item quantity="other">Refreshed %1$d of %2$d podcasts (%3$d failed)</item>

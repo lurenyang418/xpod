@@ -2,10 +2,12 @@ package app.xpod.data.reader
 
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.nio.charset.StandardCharsets
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -98,6 +100,205 @@ class EpubBookParserTest {
                 spineIndex = 0,
             )
     assertTrue(chapter.blocks.any { it is ReaderBlock.Text && it.text == "Hello." })
+  }
+
+  @Test
+  fun parsesEpub2NcxWithDoctypeWithoutExpandingExternalEntities() = runBlocking {
+    val output = ByteArrayOutputStream()
+    ZipOutputStream(output).use { zip ->
+      put(
+          zip,
+          "META-INF/container.xml",
+          """
+          <?xml version="1.0"?>
+          <container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+            <rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles>
+          </container>
+          """
+              .trimIndent(),
+      )
+      put(
+          zip,
+          "OEBPS/content.opf",
+          """
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE package [
+            <!ENTITY secret SYSTEM "file:///etc/hosts">
+          ]>
+          <package xmlns="http://www.idpf.org/2007/opf" version="2.0">
+            <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+              <dc:title>EPUB 2 &secret; Book</dc:title>
+            </metadata>
+            <manifest>
+              <item id="chapter" href="chapter.xhtml" media-type="application/xhtml+xml"/>
+              <item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>
+            </manifest>
+            <spine toc="ncx"><itemref idref="chapter"/></spine>
+          </package>
+          """
+              .trimIndent(),
+      )
+      put(
+          zip,
+          "OEBPS/toc.ncx",
+          """
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE ncx PUBLIC "-//NISO//DTD ncx 2005-1//EN" "http://www.daisy.org/z3986/2005/ncx-2005-1.dtd">
+          <ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1">
+            <navMap>
+              <navPoint id="nav1" playOrder="1">
+                <navLabel><text>Chapter One</text></navLabel>
+                <content src="chapter.xhtml"/>
+              </navPoint>
+            </navMap>
+          </ncx>
+          """
+              .trimIndent(),
+      )
+      put(
+          zip,
+          "OEBPS/chapter.xhtml",
+          "<html xmlns=\"http://www.w3.org/1999/xhtml\"><body><p>Body</p></body></html>",
+      )
+    }
+    val bytes = output.toByteArray()
+
+    val book = parser().parseMetadata { ByteArrayInputStream(bytes) }
+
+    assertFalse(book.title.contains("localhost"))
+    assertEquals(1, book.toc.size)
+    assertEquals("Chapter One", book.toc.single().title)
+    assertEquals(0, book.toc.single().spineIndex)
+  }
+
+  @Test
+  fun preservesMixedContentTextAndCapsDeepHtmlNesting() = runBlocking {
+    val deepOpen = "<div>".repeat(120)
+    val deepClose = "</div>".repeat(120)
+    val fixture =
+        miniEpub(
+            "<div>Intro <em>inline</em> text<p>Paragraph</p>Trailing text</div>" +
+                "${deepOpen}Deep text$deepClose"
+        )
+    val book = parser().parseMetadata { ByteArrayInputStream(fixture) }
+
+    val chapter =
+        parser()
+            .readChapter(
+                openStream = { ByteArrayInputStream(fixture) },
+                spineItem = book.chapters.single(),
+                spineIndex = 0,
+            )
+
+    val texts = chapter.blocks.filterIsInstance<ReaderBlock.Text>().map(ReaderBlock.Text::text)
+    assertEquals(listOf("Intro inline text", "Paragraph", "Trailing text", "Deep text"), texts)
+  }
+
+  @Test
+  fun doesNotDoubleDecodePercentEncodedEntryPaths() = runBlocking {
+    val output = ByteArrayOutputStream()
+    ZipOutputStream(output).use { zip ->
+      put(
+          zip,
+          "META-INF/container.xml",
+          """
+          <?xml version="1.0"?>
+          <container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+            <rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles>
+          </container>
+          """
+              .trimIndent(),
+      )
+      put(
+          zip,
+          "OEBPS/content.opf",
+          """
+          <?xml version="1.0" encoding="UTF-8"?>
+          <package xmlns="http://www.idpf.org/2007/opf" version="2.0">
+            <metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Percent Book</dc:title></metadata>
+            <manifest>
+              <item id="chapter" href="chapter%2520one.xhtml" media-type="application/xhtml+xml"/>
+            </manifest>
+            <spine><itemref idref="chapter"/></spine>
+          </package>
+          """
+              .trimIndent(),
+      )
+      put(
+          zip,
+          "OEBPS/chapter%20one.xhtml",
+          "<html xmlns=\"http://www.w3.org/1999/xhtml\"><body><p>Decoded once.</p></body></html>",
+      )
+    }
+    val bytes = output.toByteArray()
+
+    val book = parser().parseMetadata { ByteArrayInputStream(bytes) }
+    assertEquals(listOf("OEBPS/chapter%20one.xhtml"), book.chapters.map(EpubSpineItem::href))
+
+    val chapter =
+        parser()
+            .readChapter(
+                openStream = { ByteArrayInputStream(bytes) },
+                spineItem = book.chapters.single(),
+                spineIndex = 0,
+            )
+    assertEquals(
+        listOf("Decoded once."),
+        chapter.blocks.filterIsInstance<ReaderBlock.Text>().map(ReaderBlock.Text::text),
+    )
+  }
+
+  @Test
+  fun respectsMetaCharsetInNonUtf8Chapter() = runBlocking {
+    val output = ByteArrayOutputStream()
+    ZipOutputStream(output).use { zip ->
+      put(
+          zip,
+          "META-INF/container.xml",
+          """
+          <?xml version="1.0"?>
+          <container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+            <rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles>
+          </container>
+          """
+              .trimIndent(),
+      )
+      put(
+          zip,
+          "OEBPS/content.opf",
+          """
+          <?xml version="1.0" encoding="UTF-8"?>
+          <package xmlns="http://www.idpf.org/2007/opf" version="2.0">
+            <metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Latin1 Book</dc:title></metadata>
+            <manifest>
+              <item id="chapter" href="chapter.xhtml" media-type="application/xhtml+xml"/>
+            </manifest>
+            <spine><itemref idref="chapter"/></spine>
+          </package>
+          """
+              .trimIndent(),
+      )
+      val html =
+          "<html><head><meta charset=\"ISO-8859-1\"/><title>Café</title></head>" +
+              "<body><p>Café naïve</p></body></html>"
+      put(zip, "OEBPS/chapter.xhtml", html.toByteArray(StandardCharsets.ISO_8859_1))
+    }
+    val bytes = output.toByteArray()
+
+    val book = parser().parseMetadata { ByteArrayInputStream(bytes) }
+    val chapter =
+        parser()
+            .readChapter(
+                openStream = { ByteArrayInputStream(bytes) },
+                spineItem = book.chapters.single(),
+                spineIndex = 0,
+            )
+
+    assertEquals("Café", chapter.title)
+    assertEquals(
+        listOf("Café naïve"),
+        chapter.blocks.filterIsInstance<ReaderBlock.Text>().map(ReaderBlock.Text::text),
+    )
   }
 
   @Test

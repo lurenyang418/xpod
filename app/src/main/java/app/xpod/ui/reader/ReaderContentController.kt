@@ -7,6 +7,7 @@ import app.xpod.data.ArticleEntity
 import app.xpod.data.ArticleFeedEntity
 import app.xpod.data.ReaderRepository
 import app.xpod.ui.shared.StatusSeverity
+import app.xpod.util.runCatchingCancellable
 import java.util.HashMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -31,6 +32,7 @@ internal class ReaderContentController(
     private val context: Context,
     private val scope: CoroutineScope,
     private val showStatus: (String, StatusSeverity) -> Unit,
+    private val onFeedRemoved: (Set<String>) -> Unit = {},
 ) {
   private val refreshing = MutableStateFlow(false)
 
@@ -68,8 +70,20 @@ internal class ReaderContentController(
           .stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
   fun removeFeed(id: String) = scope.launch {
-    reader.remove(id)
-    showStatus(context.getString(R.string.subscription_removed), StatusSeverity.Info)
+    val removedArticleIds =
+        state.value.articles.asSequence().filter { it.feedId == id }.map(ArticleEntity::id).toSet()
+    runCatchingCancellable { reader.remove(id) }
+        .onSuccess {
+          onFeedRemoved(removedArticleIds)
+          showStatus(context.getString(R.string.subscription_removed), StatusSeverity.Info)
+        }
+        .onFailure { error ->
+          Log.e("XPOD", "Unable to remove article feed", error)
+          showStatus(
+              context.getString(R.string.could_not_remove_subscription),
+              StatusSeverity.Error,
+          )
+        }
   }
 
   fun markRead(id: String) = scope.launch { reader.markRead(id) }
@@ -83,6 +97,18 @@ internal class ReaderContentController(
       failures.forEach { Log.w("XPOD", "Unable to refresh article feed", it) }
       if (failures.isNotEmpty()) {
         showStatus(context.getString(R.string.could_not_refresh_feed), StatusSeverity.Error)
+      } else if (urls.isNotEmpty()) {
+        val message =
+            if (feedUrl != null) {
+              context.getString(R.string.articles_refreshed)
+            } else {
+              context.resources.getQuantityString(
+                  R.plurals.article_feeds_refreshed,
+                  urls.size,
+                  urls.size,
+              )
+            }
+        showStatus(message, StatusSeverity.Info)
       }
     } finally {
       refreshing.value = false

@@ -16,9 +16,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontFamily
@@ -27,6 +26,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.xpod.data.reader.ReaderBlock
+import app.xpod.util.runCatchingCancellable
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Composable
 internal fun ReaderBlockView(
@@ -91,17 +93,20 @@ internal fun ReaderBlockView(
 
 @Composable
 private fun EpubImage(block: ReaderBlock.Image, viewModel: BookReaderViewModel) {
-  val bytes by
-      produceState<ByteArray?>(initialValue = null, block.resourceKey) {
-        value = runCatching { viewModel.loadResource(block.resourceKey) }.getOrNull()
+  val bitmap by
+      produceState<ImageBitmap?>(initialValue = null, block.resourceKey) {
+        value =
+            runCatchingCancellable {
+                  viewModel.loadResource(block.resourceKey)?.let { bytes ->
+                    withContext(Dispatchers.Default) { decodeReaderImage(bytes) }
+                  }
+                }
+                .getOrNull()
       }
-  val bitmap =
-      remember(bytes) {
-        bytes?.let(::decodeReaderImage)
-      }
-  if (bitmap != null) {
+  val currentBitmap = bitmap
+  if (currentBitmap != null) {
     androidx.compose.foundation.Image(
-        bitmap = bitmap,
+        bitmap = currentBitmap,
         contentDescription = block.caption,
         modifier = Modifier.fillMaxWidth(),
     )
@@ -110,7 +115,7 @@ private fun EpubImage(block: ReaderBlock.Image, viewModel: BookReaderViewModel) 
   }
 }
 
-private fun decodeReaderImage(bytes: ByteArray): androidx.compose.ui.graphics.ImageBitmap? {
+private fun decodeReaderImage(bytes: ByteArray): ImageBitmap? {
   val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
   BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
   if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null

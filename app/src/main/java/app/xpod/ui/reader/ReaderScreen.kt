@@ -40,6 +40,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -75,7 +76,8 @@ internal fun ReaderScreen(
   var feedId by rememberSaveable { mutableStateOf<String?>(null) }
   var actionsExpanded by remember { mutableStateOf(false) }
   val selectedFeed = state.articleFeeds.firstOrNull { it.id == feedId }
-  val unreadCount = unreadArticleCount(state.articles, feedId)
+  val unreadCount = remember(state.articles, feedId) { unreadArticleCount(state.articles, feedId) }
+  val dateFormatter = rememberArticleDateFormatter()
   LaunchedEffect(feedId, selectedFeed, state.articleFeeds) {
     // Only clear a stale selection once feeds have actually loaded; the initial empty
     // state must not wipe a restored filter.
@@ -156,7 +158,7 @@ internal fun ReaderScreen(
       }
     }
     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-      item {
+      item(key = "all-feeds") {
         FilterChip(
             selected = feedId == null,
             onClick = { feedId = null },
@@ -172,7 +174,7 @@ internal fun ReaderScreen(
       }
     }
     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-      items(ReaderFilter.entries) { item ->
+      items(ReaderFilter.entries, key = { it.name }) { item ->
         FilterChip(
             selected = filter == item,
             onClick = { filter = item },
@@ -233,7 +235,12 @@ internal fun ReaderScreen(
             }
             article.publishedEpochMs
                 .takeIf { it > 0 }
-                ?.let { Text(formatArticleDate(it), style = MaterialTheme.typography.bodySmall) }
+                ?.let {
+                  Text(
+                      formatArticleDate(it, dateFormatter),
+                      style = MaterialTheme.typography.bodySmall,
+                  )
+                }
             val summary = summaries[article.id].orEmpty()
             if (summary.isNotBlank()) {
               Text(
@@ -294,7 +301,16 @@ private fun readerFilterLabel(filter: ReaderFilter) =
         }
     )
 
-internal fun formatArticleDate(value: Long) =
+@Composable
+internal fun rememberArticleDateFormatter(): DateTimeFormatter {
+  val locale = LocalLocale.current.platformLocale
+  val zone = ZoneId.systemDefault()
+  return remember(locale, zone) {
     DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
-        .withZone(ZoneId.systemDefault())
-        .format(Instant.ofEpochMilli(value))
+        .withLocale(locale)
+        .withZone(zone)
+  }
+}
+
+internal fun formatArticleDate(value: Long, formatter: DateTimeFormatter): String =
+    formatter.format(Instant.ofEpochMilli(value))

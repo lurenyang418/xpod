@@ -50,7 +50,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -63,7 +62,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
@@ -81,7 +80,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import app.xpod.R
 import app.xpod.data.ArticleEntity
+import app.xpod.ui.shared.openExternalUrl
 import coil3.compose.AsyncImage
+import java.net.URI
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -207,30 +208,29 @@ internal fun ArticleReaderScreen(
   }
 }
 
-private fun preferHttps(url: String?): String? = url?.let {
-  if (it.startsWith("http://", ignoreCase = true)) "https://${it.drop(7)}" else it
+internal fun preferHttps(url: String?): String? {
+  val trimmed = url?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+  val parsed = runCatching { URI(trimmed) }.getOrNull() ?: return null
+  val scheme = parsed.scheme ?: return null
+  val host = parsed.host
+  if (host.isNullOrBlank()) return null
+  return when {
+    scheme.equals("http", ignoreCase = true) -> trimmed.replaceRange(0, scheme.length, "https")
+    scheme.equals("https", ignoreCase = true) -> trimmed.replaceRange(0, scheme.length, "https")
+    else -> null
+  }
 }
 
 @SuppressLint("SetJavaScriptEnabled")
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun OriginalArticleScreen(url: String, title: String, onBack: () -> Unit) {
-  val uriHandler = LocalUriHandler.current
-  var webView by remember { mutableStateOf<WebView?>(null) }
+  val context = LocalContext.current
+  val webViewHolder = remember { arrayOfNulls<WebView>(1) }
   var progress by remember { mutableIntStateOf(0) }
   BackHandler {
-    val view = webView
+    val view = webViewHolder[0]
     if (view?.canGoBack() == true) view.goBack() else onBack()
-  }
-  DisposableEffect(Unit) {
-    onDispose {
-      webView?.apply {
-        stopLoading()
-        clearHistory()
-        removeAllViews()
-        destroy()
-      }
-    }
   }
   Scaffold(
       topBar = {
@@ -248,7 +248,7 @@ private fun OriginalArticleScreen(url: String, title: String, onBack: () -> Unit
                 }
               },
               actions = {
-                IconButton(onClick = { uriHandler.openUri(url) }) {
+                IconButton(onClick = { openExternalUrl(context, url) }) {
                   Icon(
                       Icons.AutoMirrored.Filled.OpenInNew,
                       stringResource(R.string.open_in_browser),
@@ -266,8 +266,8 @@ private fun OriginalArticleScreen(url: String, title: String, onBack: () -> Unit
       },
   ) { padding ->
     AndroidView(
-        factory = { context ->
-          WebView(context).apply {
+        factory = { viewContext ->
+          WebView(viewContext).apply {
             settings.apply {
               javaScriptEnabled = true
               domStorageEnabled = true
@@ -292,15 +292,22 @@ private fun OriginalArticleScreen(url: String, title: String, onBack: () -> Unit
                   ): Boolean {
                     val scheme = request.url.scheme?.lowercase()
                     if (scheme == "http" || scheme == "https") return false
-                    runCatching { uriHandler.openUri(request.url.toString()) }
+                    openExternalUrl(view?.context ?: context, request.url.toString())
                     return true
                   }
                 }
-            webView = this
+            webViewHolder[0] = this
             loadUrl(url)
           }
         },
         update = { view -> if (view.url == null) view.loadUrl(url) },
+        onRelease = { view ->
+          webViewHolder[0] = null
+          view.stopLoading()
+          view.clearHistory()
+          view.removeAllViews()
+          view.destroy()
+        },
         modifier = Modifier.fillMaxSize().padding(padding),
     )
   }
@@ -308,6 +315,7 @@ private fun OriginalArticleScreen(url: String, title: String, onBack: () -> Unit
 
 @Composable
 private fun ArticleHeader(article: ArticleEntity, feedTitle: String?, showArtwork: Boolean) {
+  val dateFormatter = rememberArticleDateFormatter()
   Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
     Text(
         text = article.title,
@@ -318,7 +326,11 @@ private fun ArticleHeader(article: ArticleEntity, feedTitle: String?, showArtwor
         listOfNotNull(
                 feedTitle?.takeIf { it.isNotBlank() },
                 article.author.takeIf { it.isNotBlank() },
-                article.publishedEpochMs.takeIf { it > 0 }?.let(::formatArticleDate),
+                article.publishedEpochMs
+                    .takeIf { it > 0 }
+                    ?.let {
+                      formatArticleDate(it, dateFormatter)
+                    },
             )
             .joinToString(" · ")
     if (metadata.isNotEmpty()) {
@@ -508,8 +520,8 @@ private fun ArticleTable(table: ArticleBlock.Table) {
 
 @Composable
 private fun ArticleEmbed(embed: ArticleBlock.Embed) {
-  val uriHandler = LocalUriHandler.current
-  Card(onClick = { uriHandler.openUri(embed.url) }) {
+  val context = LocalContext.current
+  Card(onClick = { openExternalUrl(context, embed.url) }) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(16.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -548,9 +560,10 @@ private fun SelectableArticleText(
 
 @Composable
 private fun articleAnnotatedString(text: ArticleText): AnnotatedString {
+  val context = LocalContext.current
   val linkColor = MaterialTheme.colorScheme.primary
   val codeBackground = MaterialTheme.colorScheme.surfaceVariant
-  return remember(text, linkColor, codeBackground) {
+  return remember(text, linkColor, codeBackground, context) {
     buildAnnotatedString {
       text.runs.forEach { run ->
         val span =
@@ -578,6 +591,7 @@ private fun articleAnnotatedString(text: ArticleText): AnnotatedString {
                                   textDecoration = TextDecoration.Underline,
                               ),
                       ),
+                  linkInteractionListener = { openExternalUrl(context, url) },
               ),
           ) {
             appendRun()

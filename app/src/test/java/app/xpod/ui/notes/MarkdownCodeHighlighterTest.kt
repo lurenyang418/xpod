@@ -112,6 +112,31 @@ class MarkdownCodeHighlighterTest {
     }
   }
 
+  @Test
+  fun handlesUnclosedMultilineBlockCommentsAndTripleStringsWithoutQuadraticScan() {
+    val commentLines = (1..2_000).joinToString("\n") { "line $it" }
+    val commentSource = fenced("kotlin", "/* start\n$commentLines")
+    val commentSpans = MarkdownCodeHighlighter.spans(commentSource)
+    assertEquals(2_001, commentSpans.size)
+    assertTrue(commentSpans.all { it.token == MarkdownCodeToken.Comment })
+
+    val stringLines = (1..2_000).joinToString("\n") { "value $it" }
+    val stringSource = fenced("kotlin", "val text = \"\"\"\n$stringLines")
+    val stringSpans = MarkdownCodeHighlighter.spans(stringSource)
+    assertHasToken(stringSource, stringSpans, "val", MarkdownCodeToken.Keyword)
+    assertEquals(2_001, stringSpans.count { it.token == MarkdownCodeToken.String })
+  }
+
+  @Test
+  fun highlightsSingleLineTripleQuotedStringsAndInlineBlockComments() {
+    val source = fenced("kotlin", "val s = \"\"\"hello\"\"\" /* note */ val n = 7")
+    val spans = MarkdownCodeHighlighter.spans(source)
+
+    assertHasToken(source, spans, "\"\"\"hello\"\"\"", MarkdownCodeToken.String)
+    assertHasToken(source, spans, "/* note */", MarkdownCodeToken.Comment)
+    assertHasToken(source, spans, "7", MarkdownCodeToken.Number)
+  }
+
   private fun fenced(language: String, code: String): String {
     val marker = 96.toChar().toString().repeat(3)
     return "$marker$language\n$code\n$marker"

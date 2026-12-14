@@ -18,6 +18,7 @@ import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import androidx.room.withTransaction
+import app.xpod.util.runCatchingCancellable
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.ArrayDeque
 import java.util.Locale
@@ -68,10 +69,17 @@ constructor(
       withContext(Dispatchers.IO) {
         val previousTree = settings.localVideoTreeUriValue()
         val selectedTree = uri.toString()
-        context.contentResolver.takePersistableUriPermission(
-            uri,
-            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
-        )
+        try {
+          context.contentResolver.takePersistableUriPermission(
+              uri,
+              Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+          )
+        } catch (_: SecurityException) {
+          context.contentResolver.takePersistableUriPermission(
+              uri,
+              Intent.FLAG_GRANT_READ_URI_PERMISSION,
+          )
+        }
         val videos =
             try {
               scan(uri)
@@ -226,11 +234,19 @@ constructor(
 
   private fun releaseTreePermission(uri: Uri) {
     runCatching {
-      context.contentResolver.releasePersistableUriPermission(
-          uri,
-          Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
-      )
-    }
+          context.contentResolver.releasePersistableUriPermission(
+              uri,
+              Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+          )
+        }
+        .onFailure {
+          runCatching {
+            context.contentResolver.releasePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION,
+            )
+          }
+        }
   }
 
   private suspend fun replaceVideos(
@@ -245,7 +261,11 @@ constructor(
     }
   }
 
-  private data class PendingDirectory(val documentId: String, val relativePath: String)
+  private data class PendingDirectory(
+      val documentId: String,
+      val relativePath: String,
+      val depth: Int,
+  )
 
   private suspend fun scan(treeUri: Uri): List<LocalVideoEntity> {
     val rootId = DocumentsContract.getTreeDocumentId(treeUri)
@@ -253,13 +273,21 @@ constructor(
     val videos = mutableListOf<LocalVideoEntity>()
     val pendingDirectories =
         ArrayDeque<PendingDirectory>().apply {
-          addLast(PendingDirectory(documentId = rootId, relativePath = ""))
+          addLast(PendingDirectory(documentId = rootId, relativePath = "", depth = 0))
         }
     while (pendingDirectories.isNotEmpty()) {
       currentCoroutineContext().ensureActive()
+      if (visited.size >= MAX_SCAN_DIRECTORIES) break
       val directory = pendingDirectories.removeLast()
       if (!visited.add(directory.documentId)) continue
-      scanChildren(treeUri, directory, pendingDirectories, videos)
+      if (directory.depth == 0) {
+        scanChildren(treeUri, directory, pendingDirectories, videos)
+      } else {
+        runCatchingCancellable { scanChildren(treeUri, directory, pendingDirectories, videos) }
+            .onFailure {
+              Log.w(TAG, "Unable to scan video subdirectory ${directory.documentId}", it)
+            }
+      }
     }
     return videos.distinctBy(LocalVideoEntity::id).sortedBy { it.title.lowercase(Locale.ROOT) }
   }
@@ -338,12 +366,15 @@ constructor(
         val displayName = cursor.getString(nameIndex).orEmpty()
         val mimeType = cursor.getString(mimeIndex).orEmpty()
         if (mimeType == DocumentsContract.Document.MIME_TYPE_DIR) {
-          pendingDirectories.addLast(
-              PendingDirectory(
-                  documentId = documentId,
-                  relativePath = appendRelativePath(parent.relativePath, displayName),
-              )
-          )
+          if (parent.depth < MAX_SCAN_DEPTH && pendingDirectories.size < MAX_SCAN_DIRECTORIES) {
+            pendingDirectories.addLast(
+                PendingDirectory(
+                    documentId = documentId,
+                    relativePath = appendRelativePath(parent.relativePath, displayName),
+                    depth = parent.depth + 1,
+                )
+            )
+          }
           continue
         }
         if (!isSupportedVideoDocument(mimeType, displayName)) continue
@@ -442,6 +473,8 @@ constructor(
 
   private companion object {
     const val TAG = "XPOD"
+    const val MAX_SCAN_DEPTH = 64
+    const val MAX_SCAN_DIRECTORIES = 10_000
     val DOCUMENT_PROJECTION =
         arrayOf(
             DocumentsContract.Document.COLUMN_DOCUMENT_ID,

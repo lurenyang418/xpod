@@ -1,5 +1,6 @@
 package app.xpod.ui.memos
 
+import android.net.Uri as AndroidUri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -505,7 +506,10 @@ private fun MemoMarkdown(
 
 private object BoundedCoil3ImageTransformer : ImageTransformer {
   @Composable
-  override fun transform(link: String): ImageData {
+  override fun transform(link: String): ImageData? {
+    if (!AndroidUri.parse(link).scheme.equals("https", ignoreCase = true)) {
+      return NoMemoImageTransformer.transform(link)
+    }
     val painter =
         rememberAsyncImagePainter(
             model =

@@ -36,6 +36,7 @@ import app.xpod.download.DownloadComponent
 import app.xpod.util.runCatchingCancellable
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import com.google.common.util.concurrent.MoreExecutors
 import com.google.common.util.concurrent.SettableFuture
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
@@ -47,6 +48,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 
 @AndroidEntryPoint
@@ -191,78 +193,99 @@ class PlaybackService : MediaLibraryService() {
                       isForPlayback: Boolean,
                   ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
                     val future = SettableFuture.create<MediaSession.MediaItemsWithStartPosition>()
-                    ioScope.launch {
-                      runCatchingCancellable {
-                            val state = playbackRepository.state()
-                            val id = state?.mediaId ?: error("No previous item")
-                            val mediaType = PlaybackMediaType.fromStored(state.mediaType)
-                            val items =
-                                playbackRepository.queue(mediaType).mapNotNull { reference ->
-                                  when (reference.mediaType) {
-                                    PlaybackMediaType.Podcast ->
-                                        database
-                                            .episodes()
-                                            .find(reference.mediaId)
-                                            ?.asPlaybackItem()
-                                    PlaybackMediaType.Music ->
-                                        database
-                                            .localTracks()
-                                            .find(reference.mediaId)
-                                            ?.asPlaybackItem()
-                                    PlaybackMediaType.Video ->
-                                        localVideos
-                                            .video(
-                                                reference.mediaId.removePrefix(
-                                                    LOCAL_VIDEO_ID_PREFIX
-                                                )
-                                            )
-                                            ?.asPlaybackItem()
+                    val job = ioScope.launch {
+                      var playerJob: Job? = null
+                      try {
+                        runCatchingCancellable {
+                              val state = playbackRepository.state()
+                              val id = state?.mediaId ?: error("No previous item")
+                              val mediaType = PlaybackMediaType.fromStored(state.mediaType)
+                              val items =
+                                  playbackRepository.queue(mediaType).mapNotNull { reference ->
+                                    when (reference.mediaType) {
+                                      PlaybackMediaType.Podcast ->
+                                          database
+                                              .episodes()
+                                              .find(reference.mediaId)
+                                              ?.asPlaybackItem()
+                                      PlaybackMediaType.Music ->
+                                          database
+                                              .localTracks()
+                                              .find(reference.mediaId)
+                                              ?.asPlaybackItem()
+                                      PlaybackMediaType.Video ->
+                                          localVideos
+                                              .video(
+                                                  reference.mediaId.removePrefix(
+                                                      LOCAL_VIDEO_ID_PREFIX
+                                                  )
+                                              )
+                                              ?.asPlaybackItem()
+                                    }
                                   }
+                              val queue = items.ifEmpty {
+                                listOf(
+                                    when (mediaType) {
+                                      PlaybackMediaType.Podcast ->
+                                          database.episodes().find(id)?.asPlaybackItem()
+                                      PlaybackMediaType.Music ->
+                                          database.localTracks().find(id)?.asPlaybackItem()
+                                      PlaybackMediaType.Video ->
+                                          localVideos
+                                              .video(id.removePrefix(LOCAL_VIDEO_ID_PREFIX))
+                                              ?.asPlaybackItem()
+                                    } ?: error("Previous item is unavailable")
+                                )
+                              }
+                              val matchedIndex = queue.indexOfFirst { it.id == id }
+                              val currentIndex = matchedIndex.coerceAtLeast(0)
+                              val startPositionMs = if (matchedIndex >= 0) state.positionMs else 0L
+                              PlaybackResumption(
+                                  items =
+                                      MediaSession.MediaItemsWithStartPosition(
+                                          queue.map(::mediaItem),
+                                          currentIndex,
+                                          startPositionMs,
+                                      ),
+                                  speed =
+                                      state.speed
+                                          .takeIf { mediaType == PlaybackMediaType.Podcast }
+                                          .orDefault(),
+                                  mediaType = mediaType,
+                                  musicSettings = musicPlaybackSettingsReady.await(),
+                              )
+                            }
+                            .onSuccess { resumption ->
+                              playerJob = playerScope.launch {
+                                try {
+                                  runCatchingCancellable {
+                                        musicPlaybackSettings = resumption.musicSettings
+                                        updatePlaybackBehavior(
+                                            session.player,
+                                            resumption.mediaType,
+                                            forcePlaybackSettings = true,
+                                        )
+                                        session.player.setPlaybackSpeed(resumption.speed)
+                                        future.set(resumption.items)
+                                      }
+                                      .onFailure(future::setException)
+                                } finally {
+                                  if (!future.isDone) future.cancel(false)
                                 }
-                            val queue = items.ifEmpty {
-                              listOf(
-                                  when (mediaType) {
-                                    PlaybackMediaType.Podcast ->
-                                        database.episodes().find(id)?.asPlaybackItem()
-                                    PlaybackMediaType.Music ->
-                                        database.localTracks().find(id)?.asPlaybackItem()
-                                    PlaybackMediaType.Video ->
-                                        localVideos
-                                            .video(id.removePrefix(LOCAL_VIDEO_ID_PREFIX))
-                                            ?.asPlaybackItem()
-                                  } ?: error("Previous item is unavailable")
-                              )
+                              }
+                              playerJob.join()
                             }
-                            val currentIndex = queue.indexOfFirst { it.id == id }.coerceAtLeast(0)
-                            PlaybackResumption(
-                                items =
-                                    MediaSession.MediaItemsWithStartPosition(
-                                        queue.map(::mediaItem),
-                                        currentIndex,
-                                        state.positionMs,
-                                    ),
-                                speed =
-                                    state.speed
-                                        .takeIf { mediaType == PlaybackMediaType.Podcast }
-                                        .orDefault(),
-                                mediaType = mediaType,
-                                musicSettings = musicPlaybackSettingsReady.await(),
-                            )
-                          }
-                          .onSuccess { resumption ->
-                            playerScope.launch {
-                              musicPlaybackSettings = resumption.musicSettings
-                              updatePlaybackBehavior(
-                                  session.player,
-                                  resumption.mediaType,
-                                  forcePlaybackSettings = true,
-                              )
-                              session.player.setPlaybackSpeed(resumption.speed)
-                              future.set(resumption.items)
-                            }
-                          }
-                          .onFailure(future::setException)
+                            .onFailure(future::setException)
+                      } finally {
+                        playerJob?.cancel()
+                        if (!future.isDone) future.cancel(false)
+                      }
                     }
+                    job.invokeOnCompletion { if (!future.isDone) future.cancel(false) }
+                    future.addListener(
+                        { if (future.isCancelled) job.cancel() },
+                        MoreExecutors.directExecutor(),
+                    )
                     return future
                   }
                 },
@@ -383,45 +406,55 @@ class PlaybackService : MediaLibraryService() {
   ): ListenableFuture<LibraryResult<com.google.common.collect.ImmutableList<MediaItem>>> {
     val future =
         SettableFuture.create<LibraryResult<com.google.common.collect.ImmutableList<MediaItem>>>()
-    ioScope.launch {
-      runCatchingCancellable {
-            if (parentId.startsWith(PODCAST_ID_PREFIX)) {
-              val offset = pageOffset(page, pageSize)
-              if (offset == null) {
-                emptyList()
+    val job = ioScope.launch {
+      try {
+        runCatchingCancellable {
+              if (parentId.startsWith(PODCAST_ID_PREFIX)) {
+                val offset = pageOffset(page, pageSize)
+                if (offset == null) {
+                  emptyList()
+                } else {
+                  database
+                      .episodes()
+                      .pageForPodcast(
+                          parentId.removePrefix(PODCAST_ID_PREFIX),
+                          limit = pageSize,
+                          offset = offset,
+                      )
+                      .map { mediaItem(it.asPlaybackItem()) }
+                }
               } else {
-                database
-                    .episodes()
-                    .pageForPodcast(
-                        parentId.removePrefix(PODCAST_ID_PREFIX),
-                        limit = pageSize,
-                        offset = offset,
-                    )
-                    .map { mediaItem(it.asPlaybackItem()) }
+                val items =
+                    when (parentId) {
+                      ROOT_ID ->
+                          listOf(
+                              browsableItem(SUBSCRIPTIONS_ID, getString(R.string.subscriptions)),
+                              browsableItem(DOWNLOADS_ID, getString(R.string.downloads)),
+                              browsableItem(MUSIC_ID, getString(R.string.local_music)),
+                          )
+                      SUBSCRIPTIONS_ID -> database.podcasts().all().map(::podcastItem)
+                      DOWNLOADS_ID -> downloadedEpisodes()
+                      MUSIC_ID ->
+                          database.localTracks().all().map { mediaItem(it.asPlaybackItem()) }
+                      else -> emptyList()
+                    }
+                pageItems(items, page, pageSize)
               }
-            } else {
-              val items =
-                  when (parentId) {
-                    ROOT_ID ->
-                        listOf(
-                            browsableItem(SUBSCRIPTIONS_ID, getString(R.string.subscriptions)),
-                            browsableItem(DOWNLOADS_ID, getString(R.string.downloads)),
-                            browsableItem(MUSIC_ID, getString(R.string.local_music)),
-                        )
-                    SUBSCRIPTIONS_ID -> database.podcasts().all().map(::podcastItem)
-                    DOWNLOADS_ID -> downloadedEpisodes()
-                    MUSIC_ID -> database.localTracks().all().map { mediaItem(it.asPlaybackItem()) }
-                    else -> emptyList()
-                  }
-              pageItems(items, page, pageSize)
             }
-          }
-          .onSuccess { items -> future.set(LibraryResult.ofItemList(items, params)) }
-          .onFailure { error ->
-            Log.w("XPOD", "Unable to load media library children for $parentId", error)
-            future.set(LibraryResult.ofError(SessionError.ERROR_IO, params))
-          }
+            .onSuccess { items -> future.set(LibraryResult.ofItemList(items, params)) }
+            .onFailure { error ->
+              Log.w("XPOD", "Unable to load media library children for $parentId", error)
+              future.set(LibraryResult.ofError(SessionError.ERROR_IO, params))
+            }
+      } finally {
+        if (!future.isDone) future.cancel(false)
+      }
     }
+    job.invokeOnCompletion { if (!future.isDone) future.cancel(false) }
+    future.addListener(
+        { if (future.isCancelled) job.cancel() },
+        MoreExecutors.directExecutor(),
+    )
     return future
   }
 
@@ -429,44 +462,60 @@ class PlaybackService : MediaLibraryService() {
       requestedItems: List<MediaItem>
   ): ListenableFuture<List<MediaItem>> {
     val future = SettableFuture.create<List<MediaItem>>()
-    ioScope.launch {
-      runCatchingCancellable {
-            requestedItems.mapNotNull { requested ->
-              if (requested.localConfiguration != null) {
-                requested
-              } else {
-                when (PlaybackMediaType.fromMediaId(requested.mediaId)) {
-                  PlaybackMediaType.Podcast ->
-                      database.episodes().find(requested.mediaId)?.asPlaybackItem()
-                  PlaybackMediaType.Music ->
-                      database.localTracks().find(requested.mediaId)?.asPlaybackItem()
-                  PlaybackMediaType.Video ->
-                      localVideos
-                          .video(requested.mediaId.removePrefix(LOCAL_VIDEO_ID_PREFIX))
-                          ?.asPlaybackItem()
-                }?.let(::mediaItem)
-              }
-            }
-          }
-          .onSuccess(future::set)
-          .onFailure(future::setException)
-    }
-    return future
-  }
-
-  private suspend fun downloadedEpisodes(): List<MediaItem> =
-      DownloadComponent.manager(this)
-          .downloadIndex
-          .getDownloads(androidx.media3.exoplayer.offline.Download.STATE_COMPLETED)
-          .use { cursor ->
-            buildList {
-              while (cursor.moveToNext()) {
-                database.episodes().find(cursor.download.request.id)?.let { episode ->
-                  add(mediaItem(episode.asPlaybackItem()))
+    val job = ioScope.launch {
+      try {
+        runCatchingCancellable {
+              requestedItems.mapNotNull { requested ->
+                if (requested.localConfiguration != null) {
+                  requested
+                } else {
+                  when (PlaybackMediaType.fromMediaId(requested.mediaId)) {
+                    PlaybackMediaType.Podcast ->
+                        database.episodes().find(requested.mediaId)?.asPlaybackItem()
+                    PlaybackMediaType.Music ->
+                        database.localTracks().find(requested.mediaId)?.asPlaybackItem()
+                    PlaybackMediaType.Video ->
+                        localVideos
+                            .video(requested.mediaId.removePrefix(LOCAL_VIDEO_ID_PREFIX))
+                            ?.asPlaybackItem()
+                  }?.let(::mediaItem)
                 }
               }
             }
+            .onSuccess(future::set)
+            .onFailure(future::setException)
+      } finally {
+        if (!future.isDone) future.cancel(false)
+      }
+    }
+    job.invokeOnCompletion { if (!future.isDone) future.cancel(false) }
+    future.addListener(
+        { if (future.isCancelled) job.cancel() },
+        MoreExecutors.directExecutor(),
+    )
+    return future
+  }
+
+  private suspend fun downloadedEpisodes(): List<MediaItem> {
+    DownloadComponent.configure(
+        OkHttpDataSource.Factory(okHttpClient.newBuilder().cache(null).build())
+    )
+    val downloadIndex =
+        withContext(Dispatchers.Main.immediate) { DownloadComponent.manager(this@PlaybackService) }
+            .downloadIndex
+    return withContext(Dispatchers.IO) {
+      downloadIndex.getDownloads(androidx.media3.exoplayer.offline.Download.STATE_COMPLETED).use {
+          cursor ->
+        buildList {
+          while (cursor.moveToNext()) {
+            database.episodes().find(cursor.download.request.id)?.let { episode ->
+              add(mediaItem(episode.asPlaybackItem()))
+            }
           }
+        }
+      }
+    }
+  }
 
   override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? =
       session

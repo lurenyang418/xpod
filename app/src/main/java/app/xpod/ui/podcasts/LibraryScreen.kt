@@ -13,9 +13,11 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,6 +39,13 @@ internal enum class LibraryFilter {
   Favorites,
   All,
 }
+
+internal data class LibraryFilterController(
+    val filter: LibraryFilter,
+    val onSelectFilter: (LibraryFilter) -> Unit,
+)
+
+internal val LocalLibraryFilterController = compositionLocalOf<LibraryFilterController?> { null }
 
 internal fun filterLibraryEpisodes(
     filter: LibraryFilter,
@@ -76,7 +85,12 @@ internal fun LibraryScreen(
     addToQueue: (EpisodeEntity) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-  var filter by remember { mutableStateOf(LibraryFilter.Downloaded) }
+  val controller = LocalLibraryFilterController.current
+  var localFilter by rememberSaveable { mutableStateOf(LibraryFilter.Downloaded) }
+  val filter = controller?.filter ?: localFilter
+  val onSelectFilter: (LibraryFilter) -> Unit = { selected ->
+    if (controller != null) controller.onSelectFilter(selected) else localFilter = selected
+  }
   val episodes =
       remember(filter, state.libraryEpisodes, downloadStates) {
         filterLibraryEpisodes(filter, state.libraryEpisodes, downloadStates)
@@ -86,10 +100,10 @@ internal fun LibraryScreen(
         modifier = Modifier.testTag("library_filters"),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-      items(LibraryFilter.entries) { item ->
+      items(LibraryFilter.entries, key = { it.name }) { item ->
         FilterChip(
             selected = filter == item,
-            onClick = { filter = item },
+            onClick = { onSelectFilter(item) },
             label = { Text(libraryFilterLabel(item)) },
             modifier = Modifier.testTag("library_filter_${item.name}"),
         )
@@ -103,7 +117,7 @@ internal fun LibraryScreen(
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
           Text(stringResource(R.string.no_library_matches))
           if (filter != LibraryFilter.All) {
-            TextButton(onClick = { filter = LibraryFilter.All }) {
+            TextButton(onClick = { onSelectFilter(LibraryFilter.All) }) {
               Text(stringResource(R.string.show_all))
             }
           }

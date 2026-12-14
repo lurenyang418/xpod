@@ -27,8 +27,17 @@ class FeedRefreshWorker(appContext: Context, params: WorkerParameters) :
         )
     val podcastResult = entryPoint.podcasts().refreshAll()
     val readerResult = entryPoint.reader().refreshAll()
-    return if (podcastResult.shouldRetry || readerResult.shouldRetry) Result.retry()
-    else Result.success()
+    val shouldRetry = podcastResult.shouldRetry || readerResult.shouldRetry
+    return when {
+      !shouldRetry -> Result.success()
+      runAttemptCount < MAX_RETRY_ATTEMPTS -> Result.retry()
+      podcastResult.refreshedCount + readerResult.refreshedCount > 0 -> Result.success()
+      else -> Result.failure()
+    }
+  }
+
+  private companion object {
+    const val MAX_RETRY_ATTEMPTS = 3
   }
 }
 

@@ -136,6 +136,15 @@ class QueueOrderingTest {
         ),
     )
     assertEquals(
+        PlaybackStatus.Paused,
+        playbackStatus(
+            Player.STATE_IDLE,
+            playWhenReady = true,
+            isPlaying = false,
+            hasError = false,
+        ),
+    )
+    assertEquals(
         PlaybackStatus.Ended,
         playbackStatus(
             Player.STATE_ENDED,

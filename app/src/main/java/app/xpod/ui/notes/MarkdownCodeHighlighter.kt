@@ -257,8 +257,8 @@ internal object MarkdownCodeHighlighter {
     var cursor = start
     while (cursor < end) {
       if (state.inBlockComment) {
-        val close = source.indexOf("*/", cursor).takeIf { it >= 0 && it + 2 <= end }
-        if (close == null) {
+        val close = indexOfWithin(source, "*/", cursor, end)
+        if (close < 0) {
           output.addSpan(cursor, end, MarkdownCodeToken.Comment)
           return
         }
@@ -269,8 +269,8 @@ internal object MarkdownCodeHighlighter {
       }
 
       if (state.inTripleString) {
-        val close = source.indexOf("\"\"\"", cursor).takeIf { it >= 0 && it + 3 <= end }
-        if (close == null) {
+        val close = indexOfWithin(source, "\"\"\"", cursor, end)
+        if (close < 0) {
           output.addSpan(cursor, end, MarkdownCodeToken.String)
           return
         }
@@ -294,9 +294,9 @@ internal object MarkdownCodeHighlighter {
 
       val character = source[cursor]
       if (character == '"' || character == '\'') {
-        if (character == '"' && source.startsWith("\"\"\"", cursor)) {
-          val close = source.indexOf("\"\"\"", cursor + 3).takeIf { it >= 0 && it + 3 <= end }
-          if (close == null) {
+        if (character == '"' && cursor + 3 <= end && source.startsWith("\"\"\"", cursor)) {
+          val close = indexOfWithin(source, "\"\"\"", cursor + 3, end)
+          if (close < 0) {
             output.addSpan(cursor, end, MarkdownCodeToken.String)
             state.inTripleString = true
             return
@@ -354,6 +354,17 @@ internal object MarkdownCodeHighlighter {
 
       cursor++
     }
+  }
+
+  private fun indexOfWithin(source: String, target: String, start: Int, end: Int): Int {
+    val maxStart = end - target.length
+    if (start > maxStart) return -1
+    var index = start
+    while (index <= maxStart) {
+      if (source.regionMatches(index, target, 0, target.length)) return index
+      index++
+    }
+    return -1
   }
 
   private fun MutableList<MarkdownCodeSpan>.addSpan(

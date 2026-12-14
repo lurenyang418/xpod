@@ -55,6 +55,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -77,7 +78,6 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
-import java.util.Locale
 
 @Composable
 internal fun SubscriptionScreen(
@@ -411,99 +411,100 @@ internal fun EpisodeCard(
     openEpisode: (EpisodeEntity) -> Unit,
     togglePlayback: () -> Unit,
     addToQueue: (EpisodeEntity) -> Unit,
-) =
-    Card(
-        onClick = { openEpisode(episode) },
-        modifier = Modifier.fillMaxWidth().testTag("episode_card_${episode.id}"),
+) {
+  val publishedAtFormatter = rememberPublishedAtFormatter()
+  Card(
+      onClick = { openEpisode(episode) },
+      modifier = Modifier.fillMaxWidth().testTag("episode_card_${episode.id}"),
+  ) {
+    Column(
+        Modifier.fillMaxWidth().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-      Column(
-          Modifier.fillMaxWidth().padding(16.dp),
-          verticalArrangement = Arrangement.spacedBy(8.dp),
-      ) {
-        Row(verticalAlignment = Alignment.Top) {
-          Artwork(episode.artworkUrl, null, Modifier.size(52.dp))
-          Column(Modifier.weight(1f).padding(start = 12.dp)) {
-            Text(
-                episode.title,
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            val metadata =
-                listOfNotNull(
-                    episode.publishedEpochMs.takeIf { it > 0L }?.let(::formatPublishedAt),
-                    episode.durationMs?.takeIf { it > 0L }?.let(::mediaTimeLabel),
-                )
-            if (metadata.isNotEmpty())
-                Text(metadata.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
-            if (episode.description.isNotBlank())
-                Text(episode.description, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (downloadState != null && !downloadState.isCompleted) {
-              if (downloadState.phase != DownloadPhase.Failed && downloadState.progress != null)
-                  LinearProgressIndicator(
-                      progress = { downloadState.progress },
-                      modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                  )
-              else if (downloadState.phase != DownloadPhase.Failed)
-                  LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
-              Text(
-                  when (downloadState.phase) {
-                    DownloadPhase.WaitingForNetwork -> stringResource(R.string.waiting_for_network)
-                    DownloadPhase.Queued -> stringResource(R.string.waiting_for_download)
-                    DownloadPhase.Downloading ->
-                        stringResource(
-                            R.string.downloaded_size,
-                            Formatter.formatFileSize(
-                                LocalContext.current,
-                                downloadState.bytesDownloaded,
-                            ),
-                        )
-                    DownloadPhase.Failed -> stringResource(R.string.download_failed)
-                  },
-                  style = MaterialTheme.typography.bodySmall,
-              )
-            }
-          }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-          val active = nowPlaying?.item?.id == episode.id
-          IconButton(onClick = { if (active) togglePlayback() else play(episode) }) {
-            Icon(
-                if (active && nowPlaying.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                stringResource(
-                    if (active && nowPlaying.isPlaying) R.string.pause else R.string.play
-                ),
-            )
-          }
-          IconButton(onClick = { favorite(episode.id) }) {
-            Icon(
-                if (episode.isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                stringResource(
-                    if (episode.isFavorite) R.string.remove_favorite else R.string.favorite
-                ),
-            )
-          }
-          IconButton(onClick = { played(episode.id, !episode.isPlayed) }) {
-            Icon(
-                if (episode.isPlayed) Icons.Filled.CheckCircle
-                else Icons.Filled.RadioButtonUnchecked,
-                stringResource(
-                    if (episode.isPlayed) R.string.mark_unplayed else R.string.mark_played
-                ),
-            )
-          }
-          DownloadAction(
-              episode = episode,
-              downloadState = downloadState,
-              onDownload = { download(episode) },
-              onRequestRemoveFailedDownload = { requestRemoveFailedDownload(episode) },
+      Row(verticalAlignment = Alignment.Top) {
+        Artwork(episode.artworkUrl, null, Modifier.size(52.dp))
+        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+          Text(
+              episode.title,
+              style = MaterialTheme.typography.titleMedium,
+              maxLines = 2,
+              overflow = TextOverflow.Ellipsis,
           )
-          IconButton(onClick = { addToQueue(episode) }) {
-            Icon(Icons.AutoMirrored.Filled.QueueMusic, stringResource(R.string.add_to_queue))
+          val metadata =
+              listOfNotNull(
+                  episode.publishedEpochMs
+                      .takeIf { it > 0L }
+                      ?.let { formatPublishedAt(it, publishedAtFormatter) },
+                  episode.durationMs?.takeIf { it > 0L }?.let(::mediaTimeLabel),
+              )
+          if (metadata.isNotEmpty())
+              Text(metadata.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
+          if (episode.description.isNotBlank())
+              Text(episode.description, maxLines = 2, overflow = TextOverflow.Ellipsis)
+          if (downloadState != null && !downloadState.isCompleted) {
+            if (downloadState.phase != DownloadPhase.Failed && downloadState.progress != null)
+                LinearProgressIndicator(
+                    progress = { downloadState.progress },
+                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                )
+            else if (downloadState.phase != DownloadPhase.Failed)
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+            Text(
+                when (downloadState.phase) {
+                  DownloadPhase.WaitingForNetwork -> stringResource(R.string.waiting_for_network)
+                  DownloadPhase.Queued -> stringResource(R.string.waiting_for_download)
+                  DownloadPhase.Downloading ->
+                      stringResource(
+                          R.string.downloaded_size,
+                          Formatter.formatFileSize(
+                              LocalContext.current,
+                              downloadState.bytesDownloaded,
+                          ),
+                      )
+                  DownloadPhase.Failed -> stringResource(R.string.download_failed)
+                },
+                style = MaterialTheme.typography.bodySmall,
+            )
           }
         }
       }
+      Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        val active = nowPlaying?.item?.id == episode.id
+        IconButton(onClick = { if (active) togglePlayback() else play(episode) }) {
+          Icon(
+              if (active && nowPlaying.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+              stringResource(if (active && nowPlaying.isPlaying) R.string.pause else R.string.play),
+          )
+        }
+        IconButton(onClick = { favorite(episode.id) }) {
+          Icon(
+              if (episode.isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+              stringResource(
+                  if (episode.isFavorite) R.string.remove_favorite else R.string.favorite
+              ),
+          )
+        }
+        IconButton(onClick = { played(episode.id, !episode.isPlayed) }) {
+          Icon(
+              if (episode.isPlayed) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked,
+              stringResource(
+                  if (episode.isPlayed) R.string.mark_unplayed else R.string.mark_played
+              ),
+          )
+        }
+        DownloadAction(
+            episode = episode,
+            downloadState = downloadState,
+            onDownload = { download(episode) },
+            onRequestRemoveFailedDownload = { requestRemoveFailedDownload(episode) },
+        )
+        IconButton(onClick = { addToQueue(episode) }) {
+          Icon(Icons.AutoMirrored.Filled.QueueMusic, stringResource(R.string.add_to_queue))
+        }
+      }
     }
+  }
+}
 
 @Composable
 internal fun EpisodeDetailScreen(
@@ -519,70 +520,76 @@ internal fun EpisodeDetailScreen(
     onPlayNext: () -> Unit,
     onAddToQueue: () -> Unit,
     onSaveToCloudMemos: (() -> Unit)?,
-) =
-    LazyColumn(
-        Modifier.fillMaxSize().padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-      item { Text(episode.title, style = MaterialTheme.typography.headlineSmall) }
-      episode.publishedEpochMs
-          .takeIf { it > 0L }
-          ?.let {
-            item { Text(formatPublishedAt(it), style = MaterialTheme.typography.bodyMedium) }
-          }
-      item {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          FilledIconButton(onClick = { if (isPlaying) onTogglePlayback() else onPlay() }) {
-            Icon(
-                if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                stringResource(if (isPlaying) R.string.pause else R.string.play),
-            )
-          }
-          IconButton(onClick = onFavorite) {
-            Icon(
-                if (episode.isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                stringResource(
-                    if (episode.isFavorite) R.string.remove_favorite else R.string.favorite
-                ),
-            )
-          }
-          IconButton(onClick = onPlayed) {
-            Icon(
-                if (episode.isPlayed) Icons.Filled.CheckCircle
-                else Icons.Filled.RadioButtonUnchecked,
-                stringResource(
-                    if (episode.isPlayed) R.string.mark_unplayed else R.string.mark_played
-                ),
-            )
-          }
-          DownloadAction(
-              episode = episode,
-              downloadState = downloadState,
-              onDownload = onDownload,
-              onRequestRemoveFailedDownload = onRequestRemoveFailedDownload,
-          )
-          IconButton(onClick = onPlayNext) {
-            Icon(Icons.AutoMirrored.Filled.PlaylistAdd, stringResource(R.string.play_next))
-          }
-          IconButton(onClick = onAddToQueue) {
-            Icon(Icons.AutoMirrored.Filled.QueueMusic, stringResource(R.string.add_to_queue))
-          }
-        }
-      }
-      onSaveToCloudMemos?.let { save ->
-        item {
-          OutlinedButton(onClick = save) {
-            Icon(Icons.Filled.CloudUpload, null)
+) {
+  val publishedAtFormatter = rememberPublishedAtFormatter()
+  LazyColumn(
+      Modifier.fillMaxSize().padding(20.dp),
+      verticalArrangement = Arrangement.spacedBy(16.dp),
+  ) {
+    item { Text(episode.title, style = MaterialTheme.typography.headlineSmall) }
+    episode.publishedEpochMs
+        .takeIf { it > 0L }
+        ?.let {
+          item {
             Text(
-                stringResource(R.string.save_to_cloud_memos),
-                modifier = Modifier.padding(start = 8.dp),
+                formatPublishedAt(it, publishedAtFormatter),
+                style = MaterialTheme.typography.bodyMedium,
             )
           }
         }
+    item {
+      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilledIconButton(onClick = { if (isPlaying) onTogglePlayback() else onPlay() }) {
+          Icon(
+              if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+              stringResource(if (isPlaying) R.string.pause else R.string.play),
+          )
+        }
+        IconButton(onClick = onFavorite) {
+          Icon(
+              if (episode.isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+              stringResource(
+                  if (episode.isFavorite) R.string.remove_favorite else R.string.favorite
+              ),
+          )
+        }
+        IconButton(onClick = onPlayed) {
+          Icon(
+              if (episode.isPlayed) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked,
+              stringResource(
+                  if (episode.isPlayed) R.string.mark_unplayed else R.string.mark_played
+              ),
+          )
+        }
+        DownloadAction(
+            episode = episode,
+            downloadState = downloadState,
+            onDownload = onDownload,
+            onRequestRemoveFailedDownload = onRequestRemoveFailedDownload,
+        )
+        IconButton(onClick = onPlayNext) {
+          Icon(Icons.AutoMirrored.Filled.PlaylistAdd, stringResource(R.string.play_next))
+        }
+        IconButton(onClick = onAddToQueue) {
+          Icon(Icons.AutoMirrored.Filled.QueueMusic, stringResource(R.string.add_to_queue))
+        }
       }
-      if (episode.description.isNotBlank())
-          item { Text(episode.description, style = MaterialTheme.typography.bodyLarge) }
     }
+    onSaveToCloudMemos?.let { save ->
+      item {
+        OutlinedButton(onClick = save) {
+          Icon(Icons.Filled.CloudUpload, null)
+          Text(
+              stringResource(R.string.save_to_cloud_memos),
+              modifier = Modifier.padding(start = 8.dp),
+          )
+        }
+      }
+    }
+    if (episode.description.isNotBlank())
+        item { Text(episode.description, style = MaterialTheme.typography.bodyLarge) }
+  }
+}
 
 @Composable
 private fun DownloadAction(
@@ -638,8 +645,16 @@ private fun DownloadAction(
   }
 }
 
-private fun formatPublishedAt(publishedEpochMs: Long): String =
+@Composable
+private fun rememberPublishedAtFormatter(): DateTimeFormatter {
+  val locale = LocalLocale.current.platformLocale
+  val zone = ZoneId.systemDefault()
+  return remember(locale, zone) {
     DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
-        .withLocale(Locale.getDefault())
-        .withZone(ZoneId.systemDefault())
-        .format(Instant.ofEpochMilli(publishedEpochMs))
+        .withLocale(locale)
+        .withZone(zone)
+  }
+}
+
+private fun formatPublishedAt(publishedEpochMs: Long, formatter: DateTimeFormatter): String =
+    formatter.format(Instant.ofEpochMilli(publishedEpochMs))

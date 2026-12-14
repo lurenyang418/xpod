@@ -79,9 +79,14 @@ internal class PodcastContentController(
     if (refreshing.value) return@launch
     refreshing.value = true
     try {
-      podcasts.addOrRefresh(feedUrl).onFailure {
-        showStatus(context.getString(R.string.could_not_refresh_feed), StatusSeverity.Error)
-      }
+      podcasts
+          .addOrRefresh(feedUrl)
+          .onSuccess {
+            showStatus(context.getString(R.string.podcast_refreshed), StatusSeverity.Info)
+          }
+          .onFailure {
+            showStatus(context.getString(R.string.could_not_refresh_feed), StatusSeverity.Error)
+          }
     } finally {
       refreshing.value = false
     }
@@ -103,6 +108,15 @@ internal class PodcastContentController(
                 result.failureCount,
             ),
             StatusSeverity.Error,
+        )
+      } else if (result.refreshedCount > 0) {
+        showStatus(
+            context.resources.getQuantityString(
+                R.plurals.podcasts_refreshed,
+                result.refreshedCount,
+                result.refreshedCount,
+            ),
+            StatusSeverity.Info,
         )
       }
     } finally {

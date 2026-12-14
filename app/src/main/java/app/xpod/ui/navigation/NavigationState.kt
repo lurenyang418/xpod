@@ -6,6 +6,12 @@ import java.util.Locale
 
 internal const val NAVIGATION_ROUTE_KEY = "navigation_route_v2"
 internal const val NAVIGATION_SUBVIEW_KEY = "navigation_subview_v2"
+internal const val NAVIGATION_PODCAST_ID_KEY = "navigation_podcast_id_v2"
+internal const val NAVIGATION_EPISODE_ID_KEY = "navigation_episode_id_v2"
+internal const val NAVIGATION_ARTICLE_ID_KEY = "navigation_article_id_v2"
+internal const val NAVIGATION_BOOK_ID_KEY = "navigation_book_id_v2"
+internal const val NAVIGATION_NOTE_ID_KEY = "navigation_note_id_v2"
+internal const val NAVIGATION_FULL_PLAYER_KEY = "navigation_full_player_v2"
 
 internal enum class AppRoute(val key: String) {
   Podcasts("podcasts"),
@@ -61,6 +67,8 @@ internal sealed interface NavigationAction {
 
   data object ClearPodcastSelection : NavigationAction
 
+  data object ClearArticleSelection : NavigationAction
+
   data object ClearNoteSelection : NavigationAction
 
   data object NavigateBack : NavigationAction
@@ -97,6 +105,7 @@ internal fun reduceNavigation(
               selectedArticleId = null,
               selectedBookId = null,
               selectedNoteId = null,
+              fullPlayer = false,
           )
       is NavigationAction.OpenArticle ->
           state.copy(
@@ -126,6 +135,7 @@ internal fun reduceNavigation(
       NavigationAction.ClearEpisodeSelection -> state.copy(selectedEpisodeId = null)
       NavigationAction.ClearPodcastSelection ->
           state.copy(podcast = state.podcast.copy(selectedPodcastId = null))
+      NavigationAction.ClearArticleSelection -> state.copy(selectedArticleId = null)
       NavigationAction.ClearNoteSelection -> state.copy(selectedNoteId = null)
       NavigationAction.NavigateBack ->
           when {
@@ -170,7 +180,16 @@ internal fun restoreNavigationState(savedStateHandle: SavedStateHandle): MainNav
   val subView = podcastSubViewFromKey(savedStateHandle.get<String>(NAVIGATION_SUBVIEW_KEY))
   return MainNavigationState(
       destination = appRouteFromKey(savedStateHandle.get<String>(NAVIGATION_ROUTE_KEY)),
-      podcast = PodcastNavigationState(subView = subView),
+      podcast =
+          PodcastNavigationState(
+              subView = subView,
+              selectedPodcastId = savedStateHandle.get<String>(NAVIGATION_PODCAST_ID_KEY),
+          ),
+      selectedEpisodeId = savedStateHandle.get<String>(NAVIGATION_EPISODE_ID_KEY),
+      selectedArticleId = savedStateHandle.get<String>(NAVIGATION_ARTICLE_ID_KEY),
+      selectedBookId = savedStateHandle.get<String>(NAVIGATION_BOOK_ID_KEY),
+      selectedNoteId = savedStateHandle.get<Long>(NAVIGATION_NOTE_ID_KEY),
+      fullPlayer = savedStateHandle.get<Boolean>(NAVIGATION_FULL_PLAYER_KEY) == true,
   )
 }
 
@@ -180,6 +199,12 @@ internal fun persistNavigationState(
 ) {
   savedStateHandle[NAVIGATION_ROUTE_KEY] = state.destination.key
   savedStateHandle[NAVIGATION_SUBVIEW_KEY] = state.podcast.subView.name.lowercase(Locale.ROOT)
+  savedStateHandle[NAVIGATION_PODCAST_ID_KEY] = state.podcast.selectedPodcastId
+  savedStateHandle[NAVIGATION_EPISODE_ID_KEY] = state.selectedEpisodeId
+  savedStateHandle[NAVIGATION_ARTICLE_ID_KEY] = state.selectedArticleId
+  savedStateHandle[NAVIGATION_BOOK_ID_KEY] = state.selectedBookId
+  savedStateHandle[NAVIGATION_NOTE_ID_KEY] = state.selectedNoteId
+  savedStateHandle[NAVIGATION_FULL_PLAYER_KEY] = state.fullPlayer
 }
 
 internal fun resolveRoute(

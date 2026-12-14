@@ -1,6 +1,9 @@
 package app.xpod.data
 
+import android.content.Context
+import android.net.Uri
 import app.xpod.util.runCatchingCancellable
+import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.InputStream
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -87,6 +90,7 @@ data class OpmlImportReport(
 class SubscriptionRepository
 @Inject
 constructor(
+    @ApplicationContext private val context: Context,
     private val feedFetcher: FeedFetcher,
     private val parser: SubscriptionFeedParser,
     private val podcasts: PodcastRepository,
@@ -104,6 +108,26 @@ constructor(
               podcasts.removeEmptySubscription(url)
             }
           }
+        }
+      }
+
+  suspend fun importOpml(uri: Uri): Result<OpmlImportReport> =
+      withContext(Dispatchers.IO) {
+        runCatchingCancellable {
+          requireNotNull(context.contentResolver.openInputStream(uri)) {
+                "Unable to open the selected OPML file"
+              }
+              .use { importOpml(it).getOrThrow() }
+        }
+      }
+
+  suspend fun exportOpml(uri: Uri): Result<Unit> =
+      withContext(Dispatchers.IO) {
+        runCatchingCancellable {
+          requireNotNull(context.contentResolver.openOutputStream(uri)) {
+                "Unable to open the selected OPML file"
+              }
+              .use { podcasts.exportOpml(it, reader.allFeeds()) }
         }
       }
 

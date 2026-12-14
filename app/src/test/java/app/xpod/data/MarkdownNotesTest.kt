@@ -158,6 +158,33 @@ class MarkdownNotesTest {
   }
 
   @Test
+  fun htmlExportNeutralizesSlashSeparatedHandlersAndDuplicateAttributes() {
+    val html =
+        markdownHtmlDocument(
+            note(
+                title = "sanitize",
+                content =
+                    """
+                    <div>
+                    <img /onerror="alert(1)" src="https://example.com/ok.png">
+                    <a href="javascript:alert(1)" href="https://example.com/safe">click</a>
+                    <img src="javascript:alert(1)" src="https://example.com/dup.png">
+                    <a href="https://example.com/valid">valid</a>
+                    </div>
+                    """
+                        .trimIndent(),
+            ),
+            MarkdownThemeMode.GitHub,
+            "Untitled note",
+        )
+    assertTrue(!html.contains("onerror"))
+    assertTrue(!html.contains("javascript:"))
+    assertTrue(!html.contains("alert(1)"))
+    assertTrue(html.contains("https://example.com/ok.png"))
+    assertTrue(html.contains("https://example.com/valid"))
+  }
+
+  @Test
   fun htmlExportUsesCustomThemeSpecColorsAndTypography() {
     val spec =
         markdownThemeSpec(MarkdownThemeMode.Night)

@@ -2,6 +2,7 @@ package app.xpod.ui.shell
 
 import android.Manifest
 import android.app.Activity
+import android.content.pm.PackageManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -29,13 +30,11 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.xpod.R
-import app.xpod.data.ArticleFeedEntity
 import app.xpod.data.CloudMemoVisibility
 import app.xpod.data.EpisodeEntity
 import app.xpod.data.LocalTrackEntity
 import app.xpod.data.LocalVideoEntity
 import app.xpod.data.PlaybackMediaType
-import app.xpod.data.PodcastEntity
 import app.xpod.data.ThemeMode
 import app.xpod.data.cloudMemoWebUrl
 import app.xpod.ui.books.BooksViewModel
@@ -141,6 +140,10 @@ internal fun XpodHome(
   val visibleRoutes = visibleTabs.toAppRoutes()
   val latestVisibleRoutes = rememberUpdatedState(visibleRoutes)
   val navigation by viewModel.navigation.collectAsStateWithLifecycle()
+  val dialogs by viewModel.dialogs.collectAsStateWithLifecycle()
+  val libraryFilter by viewModel.libraryFilter.collectAsStateWithLifecycle()
+  val isAddingFeed by viewModel.isAddingFeed.collectAsStateWithLifecycle()
+  val feedAddedToken by viewModel.feedAddedToken.collectAsStateWithLifecycle()
   val podcastSelection by viewModel.podcastSelection.collectAsStateWithLifecycle()
   val destination = navigation.destination
   val selectedPodcastId = navigation.podcast.selectedPodcastId
@@ -156,8 +159,9 @@ internal fun XpodHome(
   val selectedBookId = navigation.selectedBookId
   val selectedNoteId = navigation.selectedNoteId
   val fullPlayer = navigation.fullPlayer
+  val showVideoPlayer = destination == AppRoute.Video && video.playerVideoId != null
   val pictureInPictureVideo = video.videos.firstOrNull { it.id == video.playerVideoId }
-  val pictureInPictureEnabled = video.playerVideoId != null && video.player.isPlaying
+  val pictureInPictureEnabled = showVideoPlayer && video.player.isPlaying
   val pictureInPictureWidth = pictureInPictureVideo?.width ?: 16
   val pictureInPictureHeight = pictureInPictureVideo?.height ?: 9
   DisposableEffect(
@@ -166,17 +170,28 @@ internal fun XpodHome(
       pictureInPictureWidth,
       pictureInPictureHeight,
   ) {
-    activity?.setPictureInPictureParams(
-        buildPictureInPictureParams(
-            autoEnter = pictureInPictureEnabled,
-            width = pictureInPictureWidth,
-            height = pictureInPictureHeight,
+    val supportsPip =
+        activity?.packageManager?.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE) ==
+            true
+    if (supportsPip) {
+      runCatching {
+        activity.setPictureInPictureParams(
+            buildPictureInPictureParams(
+                autoEnter = pictureInPictureEnabled,
+                width = pictureInPictureWidth,
+                height = pictureInPictureHeight,
+            )
         )
-    )
+      }
+    }
     onDispose {
-      activity?.setPictureInPictureParams(
-          buildPictureInPictureParams(autoEnter = false, width = 16, height = 9)
-      )
+      if (supportsPip) {
+        runCatching {
+          activity.setPictureInPictureParams(
+              buildPictureInPictureParams(autoEnter = false, width = 16, height = 9)
+          )
+        }
+      }
     }
   }
   val queue by viewModel.queue.collectAsStateWithLifecycle()
@@ -308,12 +323,9 @@ internal fun XpodHome(
   val selectedArticle = selectedArticleId?.let { id ->
     state.articles.firstOrNull { article -> article.id == id }
   }
-  var podcastToDelete by remember { mutableStateOf<PodcastEntity?>(null) }
-  var articleFeedToDelete by remember { mutableStateOf<ArticleFeedEntity?>(null) }
-  var downloadToRemove by remember { mutableStateOf<EpisodeEntity?>(null) }
+  val showArticle = selectedArticle != null
   var showSpeedPicker by rememberSaveable { mutableStateOf(false) }
   var showQueue by rememberSaveable { mutableStateOf(false) }
-  var confirmClearQueue by remember { mutableStateOf(false) }
 
   LaunchedEffect(visibleRoutes, destination) {
     if (destination !in visibleRoutes) {
@@ -345,7 +357,7 @@ internal fun XpodHome(
       remember(viewModel, requestNotificationPermission) {
         val download: (EpisodeEntity) -> Unit = { episode ->
           if (latestDownloadStates.value[episode.id]?.isCompleted == true) {
-            downloadToRemove = episode
+            viewModel.requestRemoveDownload(episode)
           } else {
             requestNotificationPermission()
             viewModel.download(episode)
@@ -432,14 +444,14 @@ internal fun XpodHome(
             refreshAll = viewModel::refreshAllPodcasts,
             play = playEpisode,
             download = handleDownload,
-            requestRemoveFailedDownload = { downloadToRemove = it },
+            requestRemoveFailedDownload = viewModel::requestRemoveDownload,
             favorite = viewModel::toggleFavorite,
             played = viewModel::markPlayed,
             openEpisode = { viewModel.openEpisode(it.id) },
             togglePlayback = togglePlayback,
             addToQueue = viewModel::addToQueue,
             showQueue = { showQueue = true },
-            delete = { podcastToDelete = it },
+            delete = viewModel::requestDeletePodcast,
             requestMarkAllPlayed = viewModel::requestPodcastMarkAllPlayed,
             openSettings = {
               viewModel.selectDestination(AppRoute.Settings, latestVisibleRoutes.value)
@@ -541,14 +553,14 @@ internal fun XpodHome(
     }
   }
   val back: () -> Unit = {
-    if (video.playerVideoId != null) videoViewModel.closeVideo() else viewModel.navigateBack()
+    if (showVideoPlayer) videoViewModel.closeVideo() else viewModel.navigateBack()
   }
   BackHandler(
       enabled =
           fullPlayer ||
-              video.playerVideoId != null ||
+              showVideoPlayer ||
               selectedEpisode != null ||
-              selectedArticleId != null ||
+              showArticle ||
               selectedBookId != null ||
               selectedNoteId != null ||
               destination == AppRoute.Podcasts && selectedPodcastId != null,
@@ -556,13 +568,13 @@ internal fun XpodHome(
   )
   val contentRouteId: String =
       when {
-        video.playerVideoId != null -> "video-player"
+        showVideoPlayer -> "video-player:${video.playerVideoId}"
         fullPlayer && nowPlaying != null -> "player"
-        selectedEpisode != null -> "episode"
+        selectedEpisode != null -> "episode:${selectedEpisode.id}"
         !wide && destination == AppRoute.Podcasts && selectedPodcastId != null ->
             "podcast:$selectedPodcastId"
-        selectedArticleId != null -> "article"
-        selectedBookId != null -> "book"
+        showArticle -> "article:${selectedArticle.id}"
+        selectedBookId != null -> "book:$selectedBookId"
         selectedNoteId != null -> "note:$selectedNoteId"
         else -> "tab:${destination.name}"
       }
@@ -587,6 +599,9 @@ internal fun XpodHome(
                 bulkActionBusy = bulkActions.isBusy,
                 selectedPodcastId = selectedPodcastId,
                 podcastSubView = navigation.podcast.subView,
+                libraryFilter = libraryFilter,
+                isAddingFeed = isAddingFeed,
+                feedAddedToken = feedAddedToken,
                 selectedPodcastEpisodes =
                     podcastSelection.visibleEpisodes
                         .takeIf { podcastSelection.selectedPodcastId == selectedPodcastId }
@@ -618,9 +633,9 @@ internal fun XpodHome(
         skipToPrevious = skipToPrevious,
         skipToNext = skipToNext,
         onShowSpeedPicker = { showSpeedPicker = true },
-        onRequestRemoveFailedDownload = { downloadToRemove = it },
+        onRequestRemoveFailedDownload = viewModel::requestRemoveDownload,
         onShowQueue = { showQueue = true },
-        onDeleteArticleFeed = { articleFeedToDelete = it },
+        onDeleteArticleFeed = viewModel::requestDeleteArticleFeed,
         onChooseMusicFolder = { musicFolderPicker.launch(null) },
         onStartGlobalMusicScan = startGlobalMusicScan,
         onChooseVideoFolder = { videoFolderPicker.launch(null) },
@@ -692,7 +707,7 @@ internal fun XpodHome(
   XpodHomeScaffold(
       snackbar = snackbar,
       showTopBar =
-          video.playerVideoId == null &&
+          !showVideoPlayer &&
               (fullPlayer ||
                   selectedEpisode != null ||
                   (!wide && destination == AppRoute.Podcasts && selectedPodcastId != null)),
@@ -712,8 +727,8 @@ internal fun XpodHome(
       showBottomBar =
           !wide &&
               !fullPlayer &&
-              video.playerVideoId == null &&
-              selectedArticleId == null &&
+              !showVideoPlayer &&
+              !showArticle &&
               selectedBookId == null &&
               selectedNoteId == null,
       summary = miniSummary,
@@ -727,12 +742,12 @@ internal fun XpodHome(
       onShowSpeedPicker = showSpeedPickerAction,
       showNavigationRail =
           wide &&
-              selectedArticleId == null &&
+              !showArticle &&
               selectedBookId == null &&
               selectedNoteId == null &&
               !fullPlayer &&
-              video.playerVideoId == null,
-      immersiveContent = video.playerVideoId != null,
+              !showVideoPlayer,
+      immersiveContent = showVideoPlayer,
       saveableStateHolder = saveableStateHolder,
       contentRouteId = contentRouteId,
       content = content,
@@ -749,7 +764,7 @@ internal fun XpodHome(
       queue = queue,
       musicPlaybackSettings = musicPlaybackSettings,
       onDismissQueue = { showQueue = false },
-      onClearQueue = { confirmClearQueue = true },
+      onClearQueue = viewModel::requestClearQueue,
       onOpenQueueItem = {
         if (it.mediaType == PlaybackMediaType.Podcast) {
           viewModel.openEpisode(it.id)
@@ -764,29 +779,29 @@ internal fun XpodHome(
       onCycleRepeatMode = viewModel::cycleMusicRepeatMode,
       onMoveQueueItem = viewModel::moveQueueItem,
       onRemoveQueueItem = viewModel::removeFromQueue,
-      podcastToDelete = podcastToDelete,
-      articleFeedToDelete = articleFeedToDelete,
-      downloadToRemove = downloadToRemove,
-      confirmClearQueue = confirmClearQueue,
-      onDismissPodcastDelete = { podcastToDelete = null },
+      podcastToDelete = dialogs.podcastToDelete,
+      articleFeedToDelete = dialogs.articleFeedToDelete,
+      downloadToRemove = dialogs.downloadToRemove,
+      confirmClearQueue = dialogs.confirmClearQueue,
+      onDismissPodcastDelete = viewModel::dismissDeletePodcast,
       onRemovePodcast = {
         viewModel.removePodcast(it)
-        podcastToDelete = null
+        viewModel.dismissDeletePodcast()
       },
-      onDismissArticleFeedDelete = { articleFeedToDelete = null },
+      onDismissArticleFeedDelete = viewModel::dismissDeleteArticleFeed,
       onRemoveArticleFeed = {
         viewModel.removeArticleFeed(it)
-        articleFeedToDelete = null
+        viewModel.dismissDeleteArticleFeed()
       },
-      onDismissDownloadRemove = { downloadToRemove = null },
+      onDismissDownloadRemove = viewModel::dismissRemoveDownload,
       onRemoveDownload = {
         viewModel.removeDownload(it)
-        downloadToRemove = null
+        viewModel.dismissRemoveDownload()
       },
-      onDismissClearQueue = { confirmClearQueue = false },
+      onDismissClearQueue = viewModel::dismissClearQueue,
       onClearQueueDialog = {
         viewModel.clearQueue()
-        confirmClearQueue = false
+        viewModel.dismissClearQueue()
         showQueue = false
       },
       bulkMarkRequest = bulkActions.pendingRequest,

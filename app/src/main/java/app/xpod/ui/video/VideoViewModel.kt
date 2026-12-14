@@ -570,43 +570,52 @@ constructor(
     ) {
       return
     }
-    val queue = state.value.playbackQueue
-    val currentId = playerVideoId.value ?: return
-    val startIndex = queue.indexOfFirst { it.id == currentId }.coerceAtLeast(0)
-    if (queue.isEmpty()) return
     backgroundTransferJob = viewModelScope.launch {
       try {
-        runCatchingCancellable {
-              val controller = buildBackgroundController()
-              try {
-                controller.setMediaItems(
-                    queue.map { video ->
-                      MediaItem.Builder()
-                          .setMediaId(video.asPlaybackItem().id)
-                          .setUri(video.documentUri)
-                          .build()
-                    },
-                    startIndex,
-                    player.currentPosition.coerceAtLeast(0L),
-                )
-                controller.prepare()
-                controller.play()
-                backgroundController = controller
-                player.stop()
-              } catch (error: Throwable) {
-                if (backgroundController === controller) backgroundController = null
-                controller.release()
-                throw error
-              }
-            }
-            .onFailure {
-              Log.w("XPOD", "Unable to start background video playback", it)
-              _status.value =
-                  UiStatus(
-                      context.getString(R.string.video_background_playback_failed),
-                      StatusSeverity.Error,
+        playerMutationMutex.withLock {
+          val currentId = playerVideoId.value ?: return@withLock
+          if (
+              backgroundController != null ||
+                  !player.playWhenReady ||
+                  player.playbackState == Player.STATE_ENDED
+          ) {
+            return@withLock
+          }
+          val queue = state.value.playbackQueue
+          if (queue.isEmpty()) return@withLock
+          val startIndex = queue.indexOfFirst { it.id == currentId }.coerceAtLeast(0)
+          runCatchingCancellable {
+                val controller = buildBackgroundController()
+                try {
+                  controller.setMediaItems(
+                      queue.map { video ->
+                        MediaItem.Builder()
+                            .setMediaId(video.asPlaybackItem().id)
+                            .setUri(video.documentUri)
+                            .build()
+                      },
+                      startIndex,
+                      player.currentPosition.coerceAtLeast(0L),
                   )
-            }
+                  controller.prepare()
+                  controller.play()
+                  backgroundController = controller
+                  player.stop()
+                } catch (error: Throwable) {
+                  if (backgroundController === controller) backgroundController = null
+                  controller.release()
+                  throw error
+                }
+              }
+              .onFailure {
+                Log.w("XPOD", "Unable to start background video playback", it)
+                _status.value =
+                    UiStatus(
+                        context.getString(R.string.video_background_playback_failed),
+                        StatusSeverity.Error,
+                    )
+              }
+        }
       } finally {
         backgroundTransferJob = null
       }
@@ -616,27 +625,35 @@ constructor(
   fun restoreForegroundPlayback() {
     viewModelScope.launch {
       backgroundTransferJob?.join()
-      val controller = backgroundController ?: return@launch
-      val mediaId = controller.currentMediaItem?.mediaId
-      val positionMs = controller.currentPosition.coerceAtLeast(0L)
-      val wasPlaying = controller.isPlaying
-      controller.stop()
-      controller.release()
-      backgroundController = null
-      val queue = state.value.playbackQueue
-      val startIndex =
-          queue.indexOfFirst { it.asPlaybackItem().id == mediaId }.takeIf { it >= 0 }
-              ?: return@launch
-      player.setMediaItems(
-          queue.map { item ->
-            MediaItem.Builder().setMediaId(item.id).setUri(item.documentUri).build()
-          },
-          startIndex,
-          positionMs,
-      )
-      player.prepare()
-      if (wasPlaying) player.play()
-      syncPlayerState()
+      playerMutationMutex.withLock {
+        val controller = backgroundController ?: return@withLock
+        backgroundController = null
+        if (playerVideoId.value == null) {
+          controller.release()
+          return@withLock
+        }
+        val mediaId = controller.currentMediaItem?.mediaId
+        val queue = state.value.playbackQueue
+        val startIndex = queue.indexOfFirst { it.asPlaybackItem().id == mediaId }.takeIf { it >= 0 }
+        if (startIndex == null) {
+          controller.release()
+          return@withLock
+        }
+        val positionMs = controller.currentPosition.coerceAtLeast(0L)
+        val wasPlaying = controller.isPlaying
+        controller.stop()
+        controller.release()
+        player.setMediaItems(
+            queue.map { item ->
+              MediaItem.Builder().setMediaId(item.id).setUri(item.documentUri).build()
+            },
+            startIndex,
+            positionMs,
+        )
+        player.prepare()
+        if (wasPlaying) player.play()
+        syncPlayerState()
+      }
     }
   }
 
@@ -787,11 +804,11 @@ constructor(
     progressJob?.cancel()
     progressWrites.close()
     deleteRequests.close()
+    renameRequests.close()
     progressWriteJob?.cancel()
     ProcessLifecycleOwner.get().lifecycle.removeObserver(processLifecycleObserver)
     player.release()
     backgroundController?.release()
-    super.onCleared()
   }
 }
 

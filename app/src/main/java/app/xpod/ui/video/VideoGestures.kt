@@ -138,8 +138,10 @@ internal class VideoGestureTouchListener(
         if (!tracking) return false
         val deltaX = event.x - downX
         val deltaY = event.y - downY
-        if (!verticalGesture && abs(deltaY) > touchSlop && abs(deltaY) > abs(deltaX)) {
+        if (abs(deltaX) > touchSlop || abs(deltaY) > touchSlop) {
           handler.removeCallbacks(speedBoostRunnable)
+        }
+        if (!verticalGesture && abs(deltaY) > touchSlop && abs(deltaY) > abs(deltaX)) {
           gestureKind?.let {
             verticalGesture = true
             when (it) {
@@ -159,7 +161,17 @@ internal class VideoGestureTouchListener(
       MotionEvent.ACTION_UP,
       MotionEvent.ACTION_CANCEL -> {
         handler.removeCallbacks(speedBoostRunnable)
-        val handled = verticalGesture || speedBoosted || doubleTapHandled
+        val isTap =
+            event.actionMasked == MotionEvent.ACTION_UP &&
+                !verticalGesture &&
+                !speedBoosted &&
+                !doubleTapHandled &&
+                abs(event.x - downX) <= touchSlop &&
+                abs(event.y - downY) <= touchSlop
+        val handled = verticalGesture || speedBoosted || doubleTapHandled || isTap
+        if (isTap) {
+          view.performClick()
+        }
         if (speedBoosted) {
           player.setPlaybackSpeed(previousSpeed)
           speedBoosted = false

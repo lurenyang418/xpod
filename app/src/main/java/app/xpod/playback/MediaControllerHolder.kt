@@ -9,6 +9,7 @@ import androidx.media3.session.SessionToken
 import app.xpod.data.MusicPlaybackSettings
 import app.xpod.data.PlaybackMediaType
 import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.suspendCancellableCoroutine
 
 /** Reactions the queue coordinator performs in response to Media3 / MediaController events. */
@@ -97,7 +98,7 @@ internal class MediaControllerHolder(
                         activePlayerListener = playerListener
                         continuation.resume(created)
                       }
-                      .onFailure { if (continuation.isActive) continuation.cancel(it) }
+                      .onFailure { if (continuation.isActive) continuation.resumeWithException(it) }
                 },
                 ContextCompat.getMainExecutor(context),
             )

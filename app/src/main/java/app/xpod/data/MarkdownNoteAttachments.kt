@@ -107,19 +107,28 @@ internal class MarkdownNoteAttachmentStore constructor(private val context: Cont
     attachmentDirectory(noteId).deleteRecursively()
   }
 
+  fun pruneUnreferenced(noteId: Long, content: String) {
+    attachmentFiles(noteId)
+        .filterNot { content.contains(it.markdownReference) }
+        .forEach { it.file.delete() }
+  }
+
   fun addToZip(
       zip: ZipOutputStream,
       noteId: Long,
       folderName: String,
+      content: String,
   ): Map<String, String> {
     val references = mutableMapOf<String, String>()
-    attachmentFiles(noteId).forEach { attachment ->
-      val relativePath = "$folderName/${attachment.file.name}"
-      zip.putNextEntry(ZipEntry(relativePath))
-      attachment.file.inputStream().use { it.copyTo(zip) }
-      zip.closeEntry()
-      references[attachment.markdownReference] = relativePath
-    }
+    attachmentFiles(noteId)
+        .filter { content.contains(it.markdownReference) }
+        .forEach { attachment ->
+          val relativePath = "$folderName/${attachment.file.name}"
+          zip.putNextEntry(ZipEntry(relativePath))
+          attachment.file.inputStream().use { it.copyTo(zip) }
+          zip.closeEntry()
+          references[attachment.markdownReference] = relativePath
+        }
     return references
   }
 

@@ -63,6 +63,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.xpod.R
+import app.xpod.data.MAX_MARKDOWN_NOTE_CONTENT_LENGTH
 import app.xpod.data.MarkdownCustomTheme
 import app.xpod.data.MarkdownThemeMode
 import app.xpod.data.MarkdownThemeSpec
@@ -99,8 +100,14 @@ internal fun NoteEditorScreen(
     onExportTheme: (String, Uri) -> Unit = { _, _ -> },
 ) {
   var showPreview by rememberSaveableEditorMode()
-  var contentFieldValue by remember(editor.id) { mutableStateOf(TextFieldValue(editor.content)) }
-  val editHistory = remember(editor.id) { MarkdownEditHistory(TextFieldValue(editor.content)) }
+  var contentFieldValue by
+      remember(editor.id, editor.contentRevision) {
+        mutableStateOf(TextFieldValue(editor.content))
+      }
+  val editHistory =
+      remember(editor.id, editor.contentRevision) {
+        MarkdownEditHistory(TextFieldValue(editor.content))
+      }
   var themeMenuExpanded by remember { mutableStateOf(false) }
   var exportMenuExpanded by remember { mutableStateOf(false) }
   val selectedCustomTheme =
@@ -157,17 +164,12 @@ internal fun NoteEditorScreen(
       }
 
   fun updateContent(value: TextFieldValue, coalesceWithPrevious: Boolean = false) {
-    editHistory.record(value, SystemClock.uptimeMillis(), coalesceWithPrevious)
-    contentFieldValue = value
-    onContentChanged(value.text)
+    val clamped = clampContentFieldValue(value)
+    editHistory.record(clamped, SystemClock.uptimeMillis(), coalesceWithPrevious)
+    contentFieldValue = clamped
+    onContentChanged(clamped.text)
   }
 
-  LaunchedEffect(editor.id, editor.content) {
-    if (contentFieldValue.text != editor.content) {
-      contentFieldValue = TextFieldValue(editor.content, TextRange(editor.content.length))
-      editHistory.reset(contentFieldValue)
-    }
-  }
   LaunchedEffect(editor.id, editor.pendingImageInsertion) {
     val insertion = editor.pendingImageInsertion ?: return@LaunchedEffect
     val nextValue =
@@ -473,6 +475,30 @@ internal fun NoteEditorScreen(
 }
 
 internal const val NOTE_CONTENT_EDITOR_TEST_TAG = "note_content_editor"
+
+internal fun clampContentFieldValue(
+    value: TextFieldValue,
+    maxLength: Int = MAX_MARKDOWN_NOTE_CONTENT_LENGTH,
+): TextFieldValue {
+  if (value.text.length <= maxLength) return value
+  val clampedText = value.text.take(maxLength)
+  val clampedSelection =
+      TextRange(
+          start = value.selection.start.coerceIn(0, maxLength),
+          end = value.selection.end.coerceIn(0, maxLength),
+      )
+  val clampedComposition =
+      value.composition?.let { range ->
+        val start = range.start.coerceIn(0, maxLength)
+        val end = range.end.coerceIn(0, maxLength)
+        if (start < end) TextRange(start, end) else null
+      }
+  return value.copy(
+      text = clampedText,
+      selection = clampedSelection,
+      composition = clampedComposition,
+  )
+}
 
 internal fun shouldUseCompactLandscapeWritingMode(
     isLandscape: Boolean,

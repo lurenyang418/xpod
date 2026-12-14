@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.media.AudioManager
 import android.view.LayoutInflater
@@ -232,6 +233,10 @@ internal fun VideoPlayerScreen(
           it.player = player
           if (isInPictureInPictureMode) it.hideController()
         },
+        onRelease = { playerView ->
+          playerView.setOnTouchListener(null)
+          playerView.player = null
+        },
         modifier = Modifier.fillMaxSize(),
     )
     if (controlsVisible && !isInPictureInPictureMode) {
@@ -282,16 +287,24 @@ internal fun VideoPlayerScreen(
                 tint = Color.White,
             )
           }
-          if (activity != null) {
+          val canEnterPip =
+              remember(activity) {
+                activity
+                    ?.packageManager
+                    ?.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE) == true
+              }
+          if (activity != null && canEnterPip) {
             IconButton(
                 onClick = {
-                  activity.enterPictureInPictureMode(
-                      buildPictureInPictureParams(
-                          autoEnter = false,
-                          width = video?.width ?: 16,
-                          height = video?.height ?: 9,
-                      )
-                  )
+                  runCatching {
+                    activity.enterPictureInPictureMode(
+                        buildPictureInPictureParams(
+                            autoEnter = false,
+                            width = video?.width ?: 16,
+                            height = video?.height ?: 9,
+                        )
+                    )
+                  }
                 }
             ) {
               Icon(

@@ -51,6 +51,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -110,10 +111,19 @@ internal fun SettingsScreen(
     enabledTabs: Set<AppTab>,
     moveTab: (AppTab, Int) -> Unit,
     setTabEnabled: (AppTab, Boolean) -> Unit,
+    isAddingFeed: Boolean = false,
+    feedAddedToken: Int = 0,
 ) {
   var showTabOrder by rememberSaveable { mutableStateOf(false) }
   var showAddSubscription by rememberSaveable { mutableStateOf(false) }
   var showCloudMemos by rememberSaveable { mutableStateOf(false) }
+  var lastHandledFeedAddedToken by rememberSaveable { mutableStateOf(feedAddedToken) }
+  LaunchedEffect(feedAddedToken) {
+    if (feedAddedToken != lastHandledFeedAddedToken) {
+      lastHandledFeedAddedToken = feedAddedToken
+      showAddSubscription = false
+    }
+  }
   var draftFontSizeSp by
       remember(readingPreferences.fontSizeSp) {
         mutableFloatStateOf(readingPreferences.fontSizeSp)
@@ -360,7 +370,14 @@ internal fun SettingsScreen(
               contentPadding = PaddingValues(horizontal = 8.dp),
               onClick = {
                 importer.launch(
-                    arrayOf("application/x-opml", "text/x-opml", "text/xml", "application/xml")
+                    arrayOf(
+                        "application/x-opml",
+                        "text/x-opml",
+                        "text/x-opml+xml",
+                        "text/xml",
+                        "application/xml",
+                        "application/octet-stream",
+                    )
                 )
               },
           ) {
@@ -451,6 +468,7 @@ internal fun SettingsScreen(
       setTabEnabled = setTabEnabled,
       onDismissTabOrder = { showTabOrder = false },
       showAddSubscription = showAddSubscription,
+      isAddingFeed = isAddingFeed,
       add = add,
       onDismissAddSubscription = { showAddSubscription = false },
       showCloudMemos = showCloudMemos,

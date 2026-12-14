@@ -44,4 +44,13 @@ class MarkdownPdfExporterTest {
     assertEquals(MarkdownPdfBlock.Code("val answer = 42"), blocks[6])
     assertTrue(blocks.last() is MarkdownPdfBlock.Divider)
   }
+
+  @Test
+  fun listIndentCapsAtHalfContentWidthForDeeplyNestedLists() {
+    val contentWidth = 1_000f
+    assertEquals(0f, markdownPdfListIndentPx(depth = 0, contentWidthPx = contentWidth), 0.01f)
+    assertTrue(markdownPdfListIndentPx(depth = 1, contentWidthPx = contentWidth) > 0f)
+    assertEquals(500f, markdownPdfListIndentPx(depth = 100, contentWidthPx = contentWidth), 0.01f)
+    assertEquals(0f, markdownPdfListIndentPx(depth = -2, contentWidthPx = contentWidth), 0.01f)
+  }
 }

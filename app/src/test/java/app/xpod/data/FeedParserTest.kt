@@ -153,4 +153,33 @@ class FeedParserTest {
     assertEquals(1_784_032_200_000L, episode.publishedEpochMs)
     assertEquals(3_723_000L, episode.durationMs)
   }
+
+  @Test
+  fun malformedSecondaryDateDoesNotClobberValidPubDate() {
+    val feed =
+        """
+        <rss xmlns:dc="http://purl.org/dc/elements/1.1/"><channel><item><title>Dated</title>
+        <pubDate>Tue, 14 Jul 2026 12:30:00 GMT</pubDate><dc:date></dc:date><updated>invalid</updated>
+        <enclosure url="https://example.com/file.mp3"/></item></channel></rss>
+        """
+            .trimIndent()
+
+    val episode = parser.parse(feed.toByteArray()).episodes.single()
+
+    assertEquals(1_784_032_200_000L, episode.publishedEpochMs)
+  }
+
+  @Test
+  fun rejectsDoctypeFollowingProcessingInstructionWithEmbeddedAngleBracket() {
+    val feed =
+        """
+        <?xml version="1.0"?>
+        <?pi hint="a>b"?>
+        <!DOCTYPE rss [<!ENTITY bomb "boom">]>
+        <rss><channel><title>&bomb;</title></channel></rss>
+        """
+            .trimIndent()
+
+    assertThrows(IllegalArgumentException::class.java) { parser.parse(feed.toByteArray()) }
+  }
 }

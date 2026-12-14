@@ -1,6 +1,8 @@
 package app.xpod.ui.shell
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import app.xpod.data.AppTab
 import app.xpod.data.ArticleEntity
 import app.xpod.data.ArticleFeedEntity
@@ -36,6 +38,9 @@ import app.xpod.ui.notes.NotesUiState
 import app.xpod.ui.notes.NotesViewModel
 import app.xpod.ui.player.FullPlayerScreen
 import app.xpod.ui.podcasts.EpisodeDetailScreen
+import app.xpod.ui.podcasts.LibraryFilter
+import app.xpod.ui.podcasts.LibraryFilterController
+import app.xpod.ui.podcasts.LocalLibraryFilterController
 import app.xpod.ui.podcasts.PodcastEpisodesScreen
 import app.xpod.ui.podcasts.PodcastHubActions
 import app.xpod.ui.podcasts.PodcastHubScreen
@@ -67,6 +72,9 @@ internal data class XpodRouteUiState(
     val bulkActionBusy: Boolean,
     val selectedPodcastId: String?,
     val podcastSubView: PodcastSubView,
+    val libraryFilter: LibraryFilter,
+    val isAddingFeed: Boolean,
+    val feedAddedToken: Int,
     val selectedPodcastEpisodes: List<EpisodeEntity>,
     val podcastEpisodeFilter: PodcastEpisodeFilter,
     val selectedPodcastEpisodesLoading: Boolean,
@@ -227,7 +235,15 @@ internal fun XpodRouteContent(
             downloadStates = ui.downloadStates,
             actions = podcastHubActions,
         )
-    ui.destination == AppRoute.Podcasts ->
+    ui.destination == AppRoute.Podcasts -> {
+      val libraryFilterController =
+          remember(ui.libraryFilter, viewModel) {
+            LibraryFilterController(
+                filter = ui.libraryFilter,
+                onSelectFilter = viewModel::setLibraryFilter,
+            )
+          }
+      CompositionLocalProvider(LocalLibraryFilterController provides libraryFilterController) {
         PodcastHubScreen(
             state = state,
             wide = ui.wide,
@@ -242,6 +258,8 @@ internal fun XpodRouteContent(
             bulkActionBusy = ui.bulkActionBusy,
             actions = podcastHubActions,
         )
+      }
+    }
     ui.destination == AppRoute.Reader ->
         ReaderScreen(
             state = state,
@@ -388,6 +406,8 @@ internal fun XpodRouteContent(
             enabledTabs = enabledTabs,
             moveTab = settingsViewModel::moveTab,
             setTabEnabled = settingsViewModel::setTabEnabled,
+            isAddingFeed = ui.isAddingFeed,
+            feedAddedToken = ui.feedAddedToken,
         )
   }
 }

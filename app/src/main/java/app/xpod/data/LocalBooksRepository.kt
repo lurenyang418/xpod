@@ -171,6 +171,7 @@ constructor(
       database.bookProgress().deleteOrphans()
     }
     staleCoverPaths.forEach { path -> File(path).delete() }
+    pruneUnreferencedCoverFiles(File(context.filesDir, "book-covers"), retainedCoverPaths)
   }
 
   private data class ScannedBooks(
@@ -408,6 +409,20 @@ internal fun mergeCoverCachePath(
     existingPathExists: (String) -> Boolean,
 ): String? =
     if (scannedPath == null) null else existingPath?.takeIf(existingPathExists) ?: scannedPath
+
+internal fun pruneUnreferencedCoverFiles(coverDir: File, retainedCoverPaths: Set<String>) {
+  val retainedCanonical =
+      retainedCoverPaths
+          .map { path -> runCatching { File(path).canonicalPath }.getOrDefault(path) }
+          .toSet()
+  coverDir.listFiles()?.forEach { file ->
+    if (!file.isFile) return@forEach
+    val canonical = runCatching { file.canonicalPath }.getOrDefault(file.absolutePath)
+    if (canonical !in retainedCanonical && file.absolutePath !in retainedCoverPaths) {
+      file.delete()
+    }
+  }
+}
 
 internal fun localBookId(authority: String, documentId: String): String =
     "book:" + FeedId.from("$authority|$documentId")

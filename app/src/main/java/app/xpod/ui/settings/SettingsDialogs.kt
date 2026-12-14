@@ -29,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -51,6 +52,7 @@ internal fun SettingsDialogs(
     setTabEnabled: (AppTab, Boolean) -> Unit,
     onDismissTabOrder: () -> Unit,
     showAddSubscription: Boolean,
+    isAddingFeed: Boolean = false,
     add: (String, (Boolean) -> Unit) -> Unit,
     onDismissAddSubscription: () -> Unit,
     showCloudMemos: Boolean,
@@ -70,6 +72,7 @@ internal fun SettingsDialogs(
   }
   if (showAddSubscription) {
     AddSubscriptionDialog(
+        isSubmitting = isAddingFeed,
         add = add,
         onDismiss = onDismissAddSubscription,
     )
@@ -140,13 +143,16 @@ private fun TabOrderDialog(
 
 @Composable
 private fun AddSubscriptionDialog(
+    isSubmitting: Boolean,
     add: (String, (Boolean) -> Unit) -> Unit,
     onDismiss: () -> Unit,
 ) {
   var url by rememberSaveable { mutableStateOf("") }
-  var submitting by remember { mutableStateOf(false) }
+  var localSubmitting by remember { mutableStateOf(false) }
+  val submitting = isSubmitting || localSubmitting
+  val latestOnDismiss by rememberUpdatedState(onDismiss)
   AlertDialog(
-      onDismissRequest = { if (!submitting) onDismiss() },
+      onDismissRequest = { if (!submitting) latestOnDismiss() },
       title = { Text(stringResource(R.string.add_subscription)) },
       text = {
         OutlinedTextField(
@@ -166,8 +172,11 @@ private fun AddSubscriptionDialog(
             modifier = Modifier.semantics { contentDescription = addActionLabel },
             onClick = {
               val normalizedUrl = normalizedHttpsUrl(url) ?: return@IconButton
-              submitting = true
-              add(normalizedUrl) { success -> if (success) onDismiss() else submitting = false }
+              localSubmitting = true
+              add(normalizedUrl) { success ->
+                localSubmitting = false
+                if (success) latestOnDismiss()
+              }
             },
             enabled = !submitting && normalizedHttpsUrl(url) != null,
         ) {
@@ -179,7 +188,7 @@ private fun AddSubscriptionDialog(
         }
       },
       dismissButton = {
-        IconButton(onClick = onDismiss, enabled = !submitting) {
+        IconButton(onClick = { latestOnDismiss() }, enabled = !submitting) {
           Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.cancel))
         }
       },

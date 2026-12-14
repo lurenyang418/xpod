@@ -33,6 +33,7 @@ import app.xpod.ui.navigation.persistNavigationState
 import app.xpod.ui.navigation.reduceNavigation
 import app.xpod.ui.navigation.resolveRoute
 import app.xpod.ui.navigation.restoreNavigationState
+import app.xpod.ui.podcasts.LibraryFilter
 import app.xpod.ui.podcasts.PodcastContentController
 import app.xpod.ui.reader.ReaderContentController
 import app.xpod.ui.shared.StatusSeverity
@@ -88,6 +89,13 @@ internal data class PodcastEpisodeFilter(
     }
   }
 }
+
+internal data class HomeDialogState(
+    val podcastToDelete: PodcastEntity? = null,
+    val articleFeedToDelete: ArticleFeedEntity? = null,
+    val downloadToRemove: EpisodeEntity? = null,
+    val confirmClearQueue: Boolean = false,
+)
 
 internal data class PodcastSelectionUiState(
     val selectedPodcastId: String? = null,
@@ -150,16 +158,45 @@ constructor(
         showStatus(message, severity)
       }
   private val readerContentController =
-      ReaderContentController(reader, context, viewModelScope) { message, severity ->
-        showStatus(message, severity)
-      }
+      ReaderContentController(
+          reader = reader,
+          context = context,
+          scope = viewModelScope,
+          showStatus = { message, severity -> showStatus(message, severity) },
+          onFeedRemoved = { removedArticleIds ->
+            _navigation.value.selectedArticleId?.takeIf(removedArticleIds::contains)?.let {
+              dispatchNavigation(NavigationAction.ClearArticleSelection)
+            }
+          },
+      )
   private val downloadActionsController =
       DownloadActionsController(downloads, context, viewModelScope) { message, severity ->
         showStatus(message, severity)
       }
+  private val _dialogs = MutableStateFlow(HomeDialogState())
+  internal val dialogs: StateFlow<HomeDialogState> = _dialogs.asStateFlow()
+  private val _libraryFilter =
+      MutableStateFlow(
+          savedStateHandle.get<String>(LIBRARY_FILTER_KEY)?.let { name ->
+            LibraryFilter.entries.firstOrNull { it.name == name }
+          } ?: LibraryFilter.Downloaded
+      )
+  internal val libraryFilter: StateFlow<LibraryFilter> = _libraryFilter.asStateFlow()
+  private val _isAddingFeed = MutableStateFlow(false)
+  val isAddingFeed: StateFlow<Boolean> = _isAddingFeed.asStateFlow()
+  private val _feedAddedToken = MutableStateFlow(0)
+  val feedAddedToken: StateFlow<Int> = _feedAddedToken.asStateFlow()
+  private val isImportingOpml = MutableStateFlow(false)
   private val selectedPodcastId =
       navigation.map { it.podcast.selectedPodcastId }.distinctUntilChanged()
-  private val podcastEpisodeFilter = MutableStateFlow(PodcastEpisodeFilter())
+  private val podcastEpisodeFilter =
+      MutableStateFlow(
+          PodcastEpisodeFilter(
+              podcastId = savedStateHandle.get<String>(PODCAST_FILTER_ID_KEY),
+              query = savedStateHandle.get<String>(PODCAST_FILTER_QUERY_KEY).orEmpty(),
+              unplayedOnly = savedStateHandle.get<Boolean>(PODCAST_FILTER_UNPLAYED_KEY) == true,
+          )
+      )
   private val podcastSelectionSource =
       combine(podcastSelectionFlow(selectedPodcastId, podcasts::episodes), podcastEpisodeFilter) {
           selection,
@@ -240,19 +277,65 @@ constructor(
     dispatchNavigation(NavigationAction.SelectPodcastSubView(value))
   }
 
+  internal fun setLibraryFilter(filter: LibraryFilter) {
+    _libraryFilter.value = filter
+    savedStateHandle[LIBRARY_FILTER_KEY] = filter.name
+  }
+
+  internal fun requestDeletePodcast(podcast: PodcastEntity) {
+    _dialogs.update { it.copy(podcastToDelete = podcast) }
+  }
+
+  internal fun dismissDeletePodcast() {
+    _dialogs.update { it.copy(podcastToDelete = null) }
+  }
+
+  internal fun requestDeleteArticleFeed(feed: ArticleFeedEntity) {
+    _dialogs.update { it.copy(articleFeedToDelete = feed) }
+  }
+
+  internal fun dismissDeleteArticleFeed() {
+    _dialogs.update { it.copy(articleFeedToDelete = null) }
+  }
+
+  internal fun requestRemoveDownload(episode: EpisodeEntity) {
+    _dialogs.update { it.copy(downloadToRemove = episode) }
+  }
+
+  internal fun dismissRemoveDownload() {
+    _dialogs.update { it.copy(downloadToRemove = null) }
+  }
+
+  internal fun requestClearQueue() {
+    _dialogs.update { it.copy(confirmClearQueue = true) }
+  }
+
+  internal fun dismissClearQueue() {
+    _dialogs.update { it.copy(confirmClearQueue = false) }
+  }
+
+  private fun persistPodcastEpisodeFilter(filter: PodcastEpisodeFilter) {
+    savedStateHandle[PODCAST_FILTER_ID_KEY] = filter.podcastId
+    savedStateHandle[PODCAST_FILTER_QUERY_KEY] = filter.query
+    savedStateHandle[PODCAST_FILTER_UNPLAYED_KEY] = filter.unplayedOnly
+  }
+
   internal fun setPodcastEpisodeQuery(query: String) {
     val id = navigation.value.podcast.selectedPodcastId ?: return
-    podcastEpisodeFilter.update { filter ->
-      filter.takeIf { it.podcastId == id }?.copy(query = query) ?: PodcastEpisodeFilter(id, query)
-    }
+    val updated =
+        podcastEpisodeFilter.value.takeIf { it.podcastId == id }?.copy(query = query)
+            ?: PodcastEpisodeFilter(id, query)
+    podcastEpisodeFilter.value = updated
+    persistPodcastEpisodeFilter(updated)
   }
 
   internal fun setPodcastUnplayedOnly(unplayedOnly: Boolean) {
     val id = navigation.value.podcast.selectedPodcastId ?: return
-    podcastEpisodeFilter.update { filter ->
-      filter.takeIf { it.podcastId == id }?.copy(unplayedOnly = unplayedOnly)
-          ?: PodcastEpisodeFilter(id, unplayedOnly = unplayedOnly)
-    }
+    val updated =
+        podcastEpisodeFilter.value.takeIf { it.podcastId == id }?.copy(unplayedOnly = unplayedOnly)
+            ?: PodcastEpisodeFilter(id, unplayedOnly = unplayedOnly)
+    podcastEpisodeFilter.value = updated
+    persistPodcastEpisodeFilter(updated)
   }
 
   internal fun openPodcast(id: String, visibleRoutes: List<AppRoute>) {
@@ -262,7 +345,9 @@ constructor(
       return
     }
     if (podcastEpisodeFilter.value.podcastId != id) {
-      podcastEpisodeFilter.value = PodcastEpisodeFilter(podcastId = id)
+      val reset = PodcastEpisodeFilter(podcastId = id)
+      podcastEpisodeFilter.value = reset
+      persistPodcastEpisodeFilter(reset)
     }
     dispatchNavigation(NavigationAction.OpenPodcast(id))
     viewModelScope.launch { podcasts.markPodcastSeen(id) }
@@ -355,8 +440,15 @@ constructor(
     bulkMarkController.dismissUndo(eventId)
   }
 
-  fun addFeed(url: String, onComplete: (Boolean) -> Unit = {}) =
-      podcastContentController.addFeed(url, onComplete)
+  fun addFeed(url: String, onComplete: (Boolean) -> Unit = {}) {
+    if (_isAddingFeed.value) return
+    _isAddingFeed.value = true
+    podcastContentController.addFeed(url) { success ->
+      _isAddingFeed.value = false
+      if (success) _feedAddedToken.update { it + 1 }
+      onComplete(success)
+    }
+  }
 
   fun refresh(feedUrl: String) = podcastContentController.refresh(feedUrl)
 
@@ -451,70 +543,74 @@ constructor(
   }
 
   fun removeFromQueue(mediaId: String) = viewModelScope.launch {
-    player.removeFromQueue(mediaId)
+    runCatchingCancellable { player.removeFromQueue(mediaId) }
+        .onFailure { showError(context.getString(R.string.could_not_update_queue)) }
   }
 
-  fun clearQueue() = viewModelScope.launch { player.clearQueue() }
+  fun clearQueue() = viewModelScope.launch {
+    runCatchingCancellable { player.clearQueue() }
+        .onFailure { showError(context.getString(R.string.could_not_update_queue)) }
+  }
 
   fun moveQueueItem(fromIndex: Int, toIndex: Int) = viewModelScope.launch {
-    player.moveQueueItem(fromIndex, toIndex)
+    runCatchingCancellable { player.moveQueueItem(fromIndex, toIndex) }
+        .onFailure { showError(context.getString(R.string.could_not_update_queue)) }
   }
 
   fun importOpml(uri: Uri) = viewModelScope.launch {
-    val result = runCatchingCancellable {
-      requireNotNull(context.contentResolver.openInputStream(uri)) {
-            "Unable to open the selected OPML file"
-          }
-          .use { subscriptions.importOpml(it).getOrThrow() }
+    if (isImportingOpml.value) return@launch
+    isImportingOpml.value = true
+    try {
+      subscriptions
+          .importOpml(uri)
+          .fold(
+              { report ->
+                report.failures.forEach { failure ->
+                  Log.w("XPOD", "Unable to import ${failure.url}", failure.error)
+                }
+                val insecureFailures =
+                    report.failures.count { it.error is UnsupportedFeedUrlException }
+                val message =
+                    when {
+                      report.failures.isEmpty() ->
+                          context.resources.getQuantityString(
+                              R.plurals.imported_subscriptions,
+                              report.imported,
+                              report.imported,
+                          )
+                      insecureFailures > 0 ->
+                          context.resources.getQuantityString(
+                              R.plurals.imported_subscriptions_with_insecure_failures,
+                              report.attempted,
+                              report.imported,
+                              report.attempted,
+                              report.failures.size,
+                              insecureFailures,
+                          )
+                      else ->
+                          context.resources.getQuantityString(
+                              R.plurals.imported_subscriptions_with_failures,
+                              report.attempted,
+                              report.imported,
+                              report.attempted,
+                              report.failures.size,
+                          )
+                    }
+                if (report.failures.isEmpty()) showStatus(message) else showError(message)
+              },
+              { error ->
+                Log.e("XPOD", "Unable to import OPML", error)
+                showError(context.getString(R.string.could_not_add_feed))
+              },
+          )
+    } finally {
+      isImportingOpml.value = false
     }
-    result.fold(
-        { report ->
-          report.failures.forEach { failure ->
-            Log.w("XPOD", "Unable to import ${failure.url}", failure.error)
-          }
-          val insecureFailures = report.failures.count { it.error is UnsupportedFeedUrlException }
-          val message =
-              when {
-                report.failures.isEmpty() ->
-                    context.resources.getQuantityString(
-                        R.plurals.imported_subscriptions,
-                        report.imported,
-                        report.imported,
-                    )
-                insecureFailures > 0 ->
-                    context.resources.getQuantityString(
-                        R.plurals.imported_subscriptions_with_insecure_failures,
-                        report.attempted,
-                        report.imported,
-                        report.attempted,
-                        report.failures.size,
-                        insecureFailures,
-                    )
-                else ->
-                    context.resources.getQuantityString(
-                        R.plurals.imported_subscriptions_with_failures,
-                        report.attempted,
-                        report.imported,
-                        report.attempted,
-                        report.failures.size,
-                    )
-              }
-          if (report.failures.isEmpty()) showStatus(message) else showError(message)
-        },
-        { error ->
-          Log.e("XPOD", "Unable to import OPML", error)
-          showError(context.getString(R.string.could_not_add_feed))
-        },
-    )
   }
 
   fun exportOpml(uri: Uri) = viewModelScope.launch {
-    runCatchingCancellable {
-          requireNotNull(context.contentResolver.openOutputStream(uri)) {
-                "Unable to open the selected OPML file"
-              }
-              .use { podcasts.exportOpml(it, reader.allFeeds()) }
-        }
+    subscriptions
+        .exportOpml(uri)
         .fold(
             { showStatus(context.getString(R.string.subscriptions_exported)) },
             { error ->
@@ -549,4 +645,11 @@ constructor(
 
   fun saveMarkdownNoteToCloudMemos(title: String, content: String) =
       cloudMemosController.saveMarkdownNote(title, content)
+
+  private companion object {
+    const val LIBRARY_FILTER_KEY = "library_filter_v1"
+    const val PODCAST_FILTER_ID_KEY = "podcast_filter_id_v1"
+    const val PODCAST_FILTER_QUERY_KEY = "podcast_filter_query_v1"
+    const val PODCAST_FILTER_UNPLAYED_KEY = "podcast_filter_unplayed_v1"
+  }
 }

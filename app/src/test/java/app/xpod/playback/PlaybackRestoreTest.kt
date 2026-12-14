@@ -1,5 +1,7 @@
 package app.xpod.playback
 
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import app.xpod.data.PlaybackItem
 import app.xpod.data.PlaybackMediaType
 import org.junit.Assert.assertEquals
@@ -89,6 +91,42 @@ class PlaybackRestoreTest {
     assertEquals(listOf("a", "b"), restored.items.map { it.id })
     assertNull(restored.currentMediaId)
     assertFalse(restored.needsPersist)
+  }
+
+  @Test
+  fun fallbackPlaybackItemUsesMediaMetadataAndDerivesMediaType() {
+    val mediaItem =
+        MediaItem.Builder()
+            .setMediaId("local:track-1")
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle("Track One")
+                    .setArtist("Artist One")
+                    .setDurationMs(42_000L)
+                    .build()
+            )
+            .build()
+
+    val item = fallbackPlaybackItem(mediaItem)
+
+    assertEquals("local:track-1", item.id)
+    assertEquals(PlaybackMediaType.Music, item.mediaType)
+    assertEquals("Track One", item.title)
+    assertEquals("Artist One", item.subtitle)
+    assertEquals(42_000L, item.durationMs)
+  }
+
+  @Test
+  fun fallbackPlaybackItemFallsBackToMediaIdWhenTitleIsBlank() {
+    val mediaItem = MediaItem.Builder().setMediaId("episode-9").build()
+
+    val item = fallbackPlaybackItem(mediaItem)
+
+    assertEquals("episode-9", item.id)
+    assertEquals(PlaybackMediaType.Podcast, item.mediaType)
+    assertEquals("episode-9", item.title)
+    assertEquals("", item.subtitle)
+    assertNull(item.durationMs)
   }
 
   private fun item(

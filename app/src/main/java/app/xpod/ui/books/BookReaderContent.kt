@@ -82,7 +82,14 @@ internal fun ReaderBody(
   LaunchedEffect(bookId, chapter.spineIndex) {
     if (chapter.blocks.isNotEmpty()) {
       val targetBlock = state.position.blockIndex.coerceIn(0, chapter.blocks.lastIndex)
-      listState.scrollToItem(targetBlock + 1, state.position.offsetPx.coerceAtLeast(0))
+      val targetOffset = state.position.offsetPx.coerceAtLeast(0)
+      if (targetBlock > 0 || targetOffset > 0) {
+        listState.scrollToItem(targetBlock + 1, targetOffset)
+      } else {
+        listState.scrollToItem(0, 0)
+      }
+    } else {
+      listState.scrollToItem(0, 0)
     }
     snapshotFlow {
           Triple(

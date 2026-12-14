@@ -132,25 +132,30 @@ internal class ArticleContentParser {
   }
 
   private fun appendList(element: Element, blocks: MutableList<ArticleBlock>) {
-    val items =
-        element
-            .children()
-            .filter { it.tagName() == "li" }
-            .mapNotNull { item ->
-              inlineContent(item.childNodes(), skipTags = setOf("ul", "ol")).takeUnless {
-                it.isBlank
-              }
-            }
-    if (items.isNotEmpty()) blocks += ArticleBlock.ListItems(element.tagName() == "ol", items)
+    val ordered = element.tagName() == "ol"
+    val pendingItems = mutableListOf<ArticleText>()
+
+    fun flushItems() {
+      if (pendingItems.isNotEmpty()) {
+        blocks += ArticleBlock.ListItems(ordered, pendingItems.toList())
+        pendingItems.clear()
+      }
+    }
+
     element
         .children()
         .filter { it.tagName() == "li" }
         .forEach { item ->
-          item
-              .children()
-              .filter { it.tagName() in setOf("ul", "ol") }
-              .forEach { appendList(it, blocks) }
+          inlineContent(item.childNodes(), skipTags = setOf("ul", "ol"))
+              .takeUnless { it.isBlank }
+              ?.let(pendingItems::add)
+          val nestedLists = item.children().filter { it.tagName() in setOf("ul", "ol") }
+          if (nestedLists.isNotEmpty()) {
+            flushItems()
+            nestedLists.forEach { appendList(it, blocks) }
+          }
         }
+    flushItems()
   }
 
   private fun appendFigure(element: Element, blocks: MutableList<ArticleBlock>) {
@@ -291,6 +296,7 @@ internal class ArticleContentParser {
   private fun isStandaloneImage(element: Element) =
       element.tagName() == "img" ||
           element.tagName() == "a" &&
+              element.ownText().isBlank() &&
               element.children().isNotEmpty() &&
               element.children().all { it.tagName() == "img" }
 

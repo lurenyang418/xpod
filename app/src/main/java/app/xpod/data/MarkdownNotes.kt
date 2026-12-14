@@ -37,6 +37,9 @@ import kotlinx.serialization.json.put
 import org.intellij.markdown.flavours.gfm.GFMFlavourDescriptor
 import org.intellij.markdown.html.HtmlGenerator
 import org.intellij.markdown.parser.MarkdownParser
+import org.jsoup.Jsoup
+import org.jsoup.nodes.Document
+import org.jsoup.safety.Safelist
 
 @Entity(indices = [Index("modifiedEpochMs")])
 data class LocalMarkdownNoteEntity(
@@ -240,6 +243,10 @@ constructor(
     withContext(Dispatchers.IO) { attachments.remove(noteId, reference) }
   }
 
+  internal suspend fun pruneUnreferencedAttachments(noteId: Long, content: String) {
+    withContext(Dispatchers.IO) { attachments.pruneUnreferenced(noteId, content) }
+  }
+
   suspend fun importMarkdown(uri: Uri, nowEpochMs: Long, untitledLabel: String): Long =
       withContext(Dispatchers.IO) {
         val displayName =
@@ -330,7 +337,7 @@ constructor(
                     usedNames,
                 )
             val attachmentFolder = "attachments/note-${note.id}"
-            val replacements = attachments.addToZip(zip, note.id, attachmentFolder)
+            val replacements = attachments.addToZip(zip, note.id, attachmentFolder, note.content)
             attachmentCount += replacements.size
             val exportedContent = rewriteMarkdownAttachmentReferences(note.content, replacements)
             zip.putNextEntry(ZipEntry("$uniqueName.md"))
@@ -498,40 +505,56 @@ internal fun markdownHtmlDocument(
 }
 
 private fun String.sanitizeMarkdownHtml(): String =
-    replace(Regex("(?is)<script\\b[^>]*>.*?</script>"), "")
-        .replace(Regex("(?is)<style\\b[^>]*>.*?</style>"), "")
-        .replace(
-            Regex("(?i)(<(?:img|a)\\b[^>]*\\b(?:src|href)\\s*=\\s*)([\\\"])([^\\\"]+)(\\\")")
-        ) { match ->
-          val url = match.groupValues[3]
-          if (url.startsWith("https://", ignoreCase = true)) match.value
-          else "${match.groupValues[1]}${match.groupValues[2]}#${match.groupValues[4]}"
-        }
-        .replace(Regex("(?i)(<(?:img|a)\\b[^>]*\\b(?:src|href)\\s*=\\s*)(['])([^']+)(['])")) { match
-          ->
-          val url = match.groupValues[3]
-          if (url.startsWith("https://", ignoreCase = true)) match.value
-          else "${match.groupValues[1]}${match.groupValues[2]}#${match.groupValues[4]}"
-        }
-        .replace(Regex("(?i)(<(?:img|a)\\b[^>]*\\b(?:src|href)\\s*=\\s*)([^\\s>\"']+)")) { match ->
-          val url = match.groupValues[2].trimEnd('/')
-          if (url.startsWith("https://", ignoreCase = true)) match.value
-          else "${match.groupValues[1]}#"
-        }
-        .replace(
-            Regex(
-                "(?i)\\s+(?:on[a-z]+|style|srcdoc|formaction)\\s*=\\s*(?:\"[^\"]*\"|'[^']*'|[^\\s>]+)"
-            ),
-            "",
-        )
-        .replace(Regex("(?is)<[^>]+>")) { match ->
-          if (SAFE_HTML_TAG.matches(match.value)) match.value else ""
-        }
-
-private val SAFE_HTML_TAG =
-    Regex(
-        "(?i)</?(?:a|blockquote|br|code|del|div|em|h[1-6]|hr|img|input|li|ol|p|pre|span|strong|table|tbody|td|tfoot|th|thead|tr|ul)(?:\\s[^>]*)?/?>"
+    Jsoup.clean(
+        this,
+        "",
+        MARKDOWN_HTML_SAFELIST,
+        Document.OutputSettings().prettyPrint(false),
     )
+
+private val MARKDOWN_HTML_SAFELIST: Safelist =
+    Safelist.none()
+        .addTags(
+            "a",
+            "blockquote",
+            "br",
+            "code",
+            "del",
+            "div",
+            "em",
+            "h1",
+            "h2",
+            "h3",
+            "h4",
+            "h5",
+            "h6",
+            "hr",
+            "img",
+            "input",
+            "li",
+            "ol",
+            "p",
+            "pre",
+            "span",
+            "strong",
+            "table",
+            "tbody",
+            "td",
+            "tfoot",
+            "th",
+            "thead",
+            "tr",
+            "ul",
+        )
+        .addAttributes("a", "href", "title")
+        .addAttributes("img", "src", "alt", "title")
+        .addAttributes("code", "class")
+        .addAttributes("input", "type", "disabled", "checked")
+        .addAttributes("ol", "start")
+        .addAttributes("th", "align")
+        .addAttributes("td", "align")
+        .addProtocols("a", "href", "https")
+        .addProtocols("img", "src", "https")
 
 private fun markdownThemeCss(spec: MarkdownThemeSpec): String {
   val font =

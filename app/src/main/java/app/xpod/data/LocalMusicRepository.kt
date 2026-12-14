@@ -15,6 +15,7 @@ import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import androidx.room.withTransaction
+import app.xpod.util.runCatchingCancellable
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.ArrayDeque
 import java.util.Locale
@@ -195,7 +196,11 @@ constructor(
             .sortedBy { it.title.lowercase(Locale.ROOT) }
       }
 
-  private data class PendingDirectory(val documentId: String, val relativePath: String)
+  private data class PendingDirectory(
+      val documentId: String,
+      val relativePath: String,
+      val depth: Int,
+  )
 
   private suspend fun scan(treeUri: Uri): List<LocalTrackEntity> {
     val rootId = DocumentsContract.getTreeDocumentId(treeUri)
@@ -203,13 +208,21 @@ constructor(
     val tracks = mutableListOf<LocalTrackEntity>()
     val pendingDirectories =
         ArrayDeque<PendingDirectory>().apply {
-          addLast(PendingDirectory(documentId = rootId, relativePath = ""))
+          addLast(PendingDirectory(documentId = rootId, relativePath = "", depth = 0))
         }
     while (pendingDirectories.isNotEmpty()) {
       currentCoroutineContext().ensureActive()
+      if (visited.size >= MAX_SCAN_DIRECTORIES) break
       val directory = pendingDirectories.removeLast()
       if (!visited.add(directory.documentId)) continue
-      scanChildren(treeUri, directory, pendingDirectories, tracks)
+      if (directory.depth == 0) {
+        scanChildren(treeUri, directory, pendingDirectories, tracks)
+      } else {
+        runCatchingCancellable { scanChildren(treeUri, directory, pendingDirectories, tracks) }
+            .onFailure {
+              Log.w(TAG, "Unable to scan music subdirectory ${directory.documentId}", it)
+            }
+      }
     }
     return tracks.distinctBy(LocalTrackEntity::id).sortedBy { it.title.lowercase() }
   }
@@ -225,22 +238,25 @@ constructor(
       val idIndex = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
       val nameIndex = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
       val mimeIndex = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_MIME_TYPE)
-      val modifiedIndex =
-          cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
+      val modifiedIndex = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
       while (cursor.moveToNext()) {
         currentCoroutineContext().ensureActive()
         val documentId = cursor.getString(idIndex)
         val name = cursor.getString(nameIndex).orEmpty()
         val mimeType = cursor.getString(mimeIndex).orEmpty()
         val modifiedEpochMs =
-            if (cursor.isNull(modifiedIndex)) 0L else cursor.getLong(modifiedIndex)
+            if (modifiedIndex < 0 || cursor.isNull(modifiedIndex)) 0L
+            else cursor.getLong(modifiedIndex)
         if (mimeType == DocumentsContract.Document.MIME_TYPE_DIR) {
-          pendingDirectories.addLast(
-              PendingDirectory(
-                  documentId = documentId,
-                  relativePath = appendRelativePath(parent.relativePath, name),
-              )
-          )
+          if (parent.depth < MAX_SCAN_DEPTH && pendingDirectories.size < MAX_SCAN_DIRECTORIES) {
+            pendingDirectories.addLast(
+                PendingDirectory(
+                    documentId = documentId,
+                    relativePath = appendRelativePath(parent.relativePath, name),
+                    depth = parent.depth + 1,
+                )
+            )
+          }
         } else if (isSupportedAudioDocument(mimeType, name)) {
           val documentUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, documentId)
           tracks +=
@@ -321,6 +337,8 @@ constructor(
 
   private companion object {
     const val TAG = "XPOD"
+    const val MAX_SCAN_DEPTH = 64
+    const val MAX_SCAN_DIRECTORIES = 10_000
     val DOCUMENT_PROJECTION =
         arrayOf(
             DocumentsContract.Document.COLUMN_DOCUMENT_ID,

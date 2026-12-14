@@ -57,6 +57,7 @@ internal fun playbackStatus(
     when {
       hasError -> PlaybackStatus.Error
       playbackState == Player.STATE_ENDED -> PlaybackStatus.Ended
+      playbackState == Player.STATE_IDLE -> PlaybackStatus.Paused
       isPlaying -> PlaybackStatus.Playing
       playWhenReady -> PlaybackStatus.Buffering
       else -> PlaybackStatus.Paused

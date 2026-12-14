@@ -1,12 +1,15 @@
 package app.xpod.data
 
+import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.io.OutputStream
 import org.xmlpull.v1.XmlPullParser
 
 object OpmlCodec {
+  internal const val MAX_OPML_BYTES = 10 * 1024 * 1024
+
   fun read(input: InputStream): List<String> {
-    val parser = newHardenedXmlPullParser(input.readBytes())
+    val parser = newHardenedXmlPullParser(readBytesAtMost(input, MAX_OPML_BYTES))
     val urls = linkedSetOf<String>()
     while (parser.next() != XmlPullParser.END_DOCUMENT) {
       if (parser.eventType == XmlPullParser.START_TAG && parser.name.equals("outline", true)) {
@@ -45,5 +48,19 @@ object OpmlCodec {
       append("</body></opml>\n")
     }
     output.write(content.toByteArray(Charsets.UTF_8))
+  }
+
+  private fun readBytesAtMost(input: InputStream, maxBytes: Int): ByteArray {
+    val output = ByteArrayOutputStream()
+    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+    var total = 0
+    while (true) {
+      val count = input.read(buffer)
+      if (count < 0) break
+      total += count
+      require(total <= maxBytes) { "OPML file exceeds the 10 MiB limit" }
+      output.write(buffer, 0, count)
+    }
+    return output.toByteArray()
   }
 }

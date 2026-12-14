@@ -1,8 +1,12 @@
 package app.xpod.data
 
+import java.io.File
+import java.nio.file.Files
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LocalBooksRepositoryTest {
@@ -43,5 +47,21 @@ class LocalBooksRepositoryTest {
         "/covers/new-book.jpg",
         mergeCoverCachePath("/covers/new-book.jpg", "/covers/book.jpg") { false },
     )
+  }
+
+  @Test
+  fun pruneUnreferencedCoverFilesDeletesOrphansAndKeepsRetainedCovers() {
+    val coverDir = Files.createTempDirectory("book-covers-test").toFile()
+    try {
+      val retained = File(coverDir, "retained.jpg").apply { writeText("keep") }
+      val orphan = File(coverDir, "orphan.jpg").apply { writeText("delete") }
+
+      pruneUnreferencedCoverFiles(coverDir, setOf(retained.absolutePath))
+
+      assertTrue(retained.exists())
+      assertFalse(orphan.exists())
+    } finally {
+      coverDir.deleteRecursively()
+    }
   }
 }

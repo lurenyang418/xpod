@@ -19,8 +19,11 @@ internal suspend fun Call.await(): Response = suspendCancellableCoroutine { cont
         }
 
         override fun onResponse(call: Call, response: Response) {
-          if (continuation.isActive) continuation.resumeWith(Result.success(response))
-          else response.close()
+          if (continuation.isActive) {
+            continuation.resume(response) { _, value, _ -> value.close() }
+          } else {
+            response.close()
+          }
         }
       }
   )

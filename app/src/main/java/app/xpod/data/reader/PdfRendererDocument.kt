@@ -13,45 +13,49 @@ private constructor(
     private val renderer: PdfRenderer,
 ) : Closeable {
   private val lock = Any()
-  private val pageSizes = arrayOfNulls<PageSize>(renderer.pageCount)
+  private var closed = false
+  val pageCount: Int = renderer.pageCount
+  private val pageSizes = arrayOfNulls<PageSize>(pageCount)
   private val bitmapCache =
       object : LruCache<String, Bitmap>(MAX_CACHE_BYTES) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
       }
 
-  val pageCount: Int
-    get() = renderer.pageCount
-
-  fun render(pageIndex: Int, widthPx: Int, heightPx: Int): Bitmap {
-    val target = targetSize(pageIndex, widthPx, heightPx)
-    val key = "${target.pageIndex}:${target.width}x${target.height}"
-    synchronized(lock) {
-      bitmapCache.get(key)?.let {
-        return it
+  fun render(pageIndex: Int, widthPx: Int, heightPx: Int): Bitmap? =
+      synchronized(lock) {
+        if (closed) return null
+        val target = targetSizeLocked(pageIndex, widthPx, heightPx)
+        val key = "${target.pageIndex}:${target.width}x${target.height}"
+        bitmapCache.get(key)?.let {
+          return it
+        }
+        val bitmap = createBitmap(target.width, target.height)
+        renderer.openPage(target.pageIndex).use { page ->
+          page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+        }
+        bitmapCache.put(key, bitmap)
+        bitmap
       }
-      val bitmap = createBitmap(target.width, target.height)
-      renderer.openPage(target.pageIndex).use { page ->
-        page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-      }
-      bitmapCache.put(key, bitmap)
-      return bitmap
-    }
-  }
 
   override fun close() {
     synchronized(lock) {
+      if (closed) return
+      closed = true
       bitmapCache.evictAll()
-      renderer.close()
-      descriptor.close()
+      try {
+        renderer.close()
+      } finally {
+        descriptor.close()
+      }
     }
   }
 
-  private fun targetSize(pageIndex: Int, widthPx: Int, heightPx: Int): TargetSize {
+  private fun targetSizeLocked(pageIndex: Int, widthPx: Int, heightPx: Int): TargetSize {
     require(pageCount > 0) { "PDF has no pages" }
     val validPage = pageIndex.coerceIn(0, pageCount - 1)
     val requestedWidth = widthPx.coerceAtLeast(1)
     val requestedHeight = heightPx.coerceAtLeast(1)
-    val page = pageSize(validPage)
+    val page = pageSizeLocked(validPage)
     val fitScale =
         minOf(
             requestedWidth.toFloat() / page.width.toFloat(),
@@ -75,18 +79,17 @@ private constructor(
     )
   }
 
-  private fun pageSize(pageIndex: Int): PageSize =
-      synchronized(lock) {
-        pageSizes[pageIndex]?.let {
-          return it
+  private fun pageSizeLocked(pageIndex: Int): PageSize {
+    pageSizes[pageIndex]?.let {
+      return it
+    }
+    return renderer
+        .openPage(pageIndex)
+        .use { page ->
+          PageSize(page.width, page.height)
         }
-        renderer
-            .openPage(pageIndex)
-            .use { page ->
-              PageSize(page.width, page.height)
-            }
-            .also { pageSizes[pageIndex] = it }
-      }
+        .also { pageSizes[pageIndex] = it }
+  }
 
   private data class TargetSize(val pageIndex: Int, val width: Int, val height: Int)
 

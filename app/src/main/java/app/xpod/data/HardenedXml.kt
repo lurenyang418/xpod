@@ -46,9 +46,13 @@ private fun hasDoctypeDeclaration(bytes: ByteArray): Boolean {
       continue
     }
     when (next()) {
-      '?'.code -> { // XML declaration or processing instruction: skip to its end.
+      '?'.code -> { // XML declaration or processing instruction: skip to its end ("?>").
+        var prev = next()
         var value = next()
-        while (value != -1 && value != '>'.code) value = next()
+        while (value != -1 && !(prev == '?'.code && value == '>'.code)) {
+          prev = value
+          value = next()
+        }
         current = next()
       }
       '!'.code -> {

@@ -4,7 +4,11 @@ import app.xpod.data.ArticleEntity
 import app.xpod.data.EpisodeEntity
 import app.xpod.ui.coordination.unplayedEpisodeCount
 import app.xpod.ui.coordination.unreadArticleCount
+import app.xpod.ui.shared.StatusSeverity
+import app.xpod.ui.shared.UiStatus
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MainUiStateHelpersTest {
@@ -55,6 +59,15 @@ class MainUiStateHelpersTest {
         )
 
     assertEquals(2, unreadArticleCount(articles, null))
+  }
+
+  @Test
+  fun consecutiveIdenticalUiStatusesHaveDistinctMonotonicIds() {
+    val first = UiStatus("Queue updated", StatusSeverity.Info)
+    val second = UiStatus("Queue updated", StatusSeverity.Info)
+
+    assertNotEquals(first, second)
+    assertTrue(second.id > first.id)
   }
 
   private fun episode(

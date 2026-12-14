@@ -18,7 +18,7 @@ internal fun copyMemoMarkdown(context: Context, memo: CloudMemo) {
     clip.description.extras =
         PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
   }
-  context.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
+  context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(clip)
 }
 
 internal fun shareText(context: Context, text: String, chooserTitle: String): Boolean =
