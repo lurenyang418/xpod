@@ -366,6 +366,15 @@
     <string name="close_search">关闭搜索</string>
     <string name="all_local_music">全部音乐</string>
     <string name="open_music_folder">打开音乐文件夹</string>
+    <string name="delete_music_folder">删除文件夹</string>
+    <string name="delete_music_title">删除曲目？</string>
+    <string name="delete_music_message">确定要从设备中删除“%1$s”吗？</string>
+    <string name="delete_music_folder_title">删除文件夹中的音乐？</string>
+    <plurals name="delete_music_folder_message">
+        <item quantity="other">将从设备中删除 %1$d 个音频文件。</item>
+    </plurals>
+    <string name="music_deleted">音乐已删除</string>
+    <string name="music_delete_failed">无法删除此音频文件。</string>
     <plurals name="local_track_count">
         <item quantity="other">%1$d 首曲目</item>
     </plurals>

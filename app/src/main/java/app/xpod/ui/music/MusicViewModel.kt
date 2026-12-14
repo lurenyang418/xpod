@@ -1,6 +1,7 @@
 package app.xpod.ui.music
 
 import android.content.Context
+import android.content.IntentSender
 import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.ViewModel
@@ -9,6 +10,7 @@ import app.xpod.R
 import app.xpod.data.LOCAL_MUSIC_MEDIA_SOURCE
 import app.xpod.data.LocalMusicRepository
 import app.xpod.data.LocalTrackEntity
+import app.xpod.data.MusicDeleteResult
 import app.xpod.data.appendRelativePath
 import app.xpod.playback.PlaybackController
 import app.xpod.ui.shared.StatusSeverity
@@ -19,10 +21,12 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.Locale
 import javax.inject.Inject
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -31,6 +35,12 @@ data class MusicFolder(
     val name: String,
     val trackCount: Int,
 )
+
+sealed interface MusicDeleteTarget {
+  data class Track(val track: LocalTrackEntity) : MusicDeleteTarget
+
+  data class Folder(val folder: MusicFolder) : MusicDeleteTarget
+}
 
 data class MusicUiState(
     val tracks: List<LocalTrackEntity> = emptyList(),
@@ -43,6 +53,7 @@ data class MusicUiState(
     val hasAudioPermission: Boolean = false,
     val query: String = "",
     val isScanning: Boolean = false,
+    val deleteTarget: MusicDeleteTarget? = null,
 )
 
 internal data class MusicFolderContents(
@@ -64,9 +75,13 @@ constructor(
   private val musicFolderPath = MutableStateFlow("")
   private val musicScanning = MutableStateFlow(false)
   private val audioPermission = MutableStateFlow(localMusic.hasAudioPermission())
+  private val deleteTarget = MutableStateFlow<MusicDeleteTarget?>(null)
   private var musicScanJob: Job? = null
+  private var pendingDeleteTracks: List<LocalTrackEntity> = emptyList()
   private var automaticScanStarted = false
   private var automaticAudioPermissionRequested = false
+  private val deleteRequests = Channel<IntentSender>(Channel.BUFFERED)
+  val musicDeleteRequests = deleteRequests.receiveAsFlow()
   private val _status = MutableStateFlow<UiStatus?>(null)
   val status: StateFlow<UiStatus?> = _status
 
@@ -78,6 +93,7 @@ constructor(
               musicScanning,
               musicFolderPath,
               audioPermission,
+              deleteTarget,
           ) { values ->
             @Suppress("UNCHECKED_CAST") val tracks = values[0] as List<LocalTrackEntity>
             val treeUri = values[1] as String?
@@ -85,6 +101,7 @@ constructor(
             val scanning = values[3] as Boolean
             val requestedFolderPath = values[4] as String
             val hasAudioPermission = values[5] as Boolean
+            val activeDeleteTarget = values[6] as MusicDeleteTarget?
             val normalizedQuery = query.trim()
             val folderContents = musicFolderContents(tracks, requestedFolderPath)
             val searchTracks =
@@ -111,6 +128,7 @@ constructor(
                 hasAudioPermission = hasAudioPermission,
                 query = query,
                 isScanning = scanning,
+                deleteTarget = activeDeleteTarget,
             )
           }
           .stateIn(
@@ -316,6 +334,111 @@ constructor(
           _status.value =
               UiStatus(context.getString(R.string.could_not_update_queue), StatusSeverity.Error)
         }
+  }
+
+  fun requestDeleteTrackConfirmation(track: LocalTrackEntity) {
+    deleteTarget.value = MusicDeleteTarget.Track(track)
+  }
+
+  fun requestDeleteFolderConfirmation(folder: MusicFolder) {
+    deleteTarget.value = MusicDeleteTarget.Folder(folder)
+  }
+
+  fun dismissDeleteConfirmation() {
+    deleteTarget.value = null
+  }
+
+  fun confirmDelete() {
+    val target = deleteTarget.value ?: return
+    deleteTarget.value = null
+    when (target) {
+      is MusicDeleteTarget.Track -> deleteTrack(target.track)
+      is MusicDeleteTarget.Folder -> deleteFolder(target.folder.path)
+    }
+  }
+
+  fun deleteTrack(track: LocalTrackEntity) {
+    requestDeleteTracks(listOf(track))
+  }
+
+  fun deleteFolder(path: String) {
+    requestDeleteTracks(tracksInMusicFolder(musicState.value.tracks, path))
+  }
+
+  fun onDeleteConfirmationResult(approved: Boolean) {
+    val tracks = pendingDeleteTracks
+    pendingDeleteTracks = emptyList()
+    if (!approved || tracks.isEmpty()) return
+    viewModelScope.launch {
+      runCatchingCancellable {
+            localMusic.refresh()
+            runCatchingCancellable { player.removeMissingLocalTracks(localMusic.trackIds()) }
+                .onFailure { Log.w("XPOD", "Unable to clean the local music queue", it) }
+          }
+          .onSuccess { _status.value = UiStatus(context.getString(R.string.music_deleted)) }
+          .onFailure {
+            Log.w("XPOD", "Unable to refresh local music after deletion", it)
+            _status.value =
+                UiStatus(context.getString(R.string.music_delete_failed), StatusSeverity.Error)
+          }
+    }
+  }
+
+  private fun requestDeleteTracks(tracks: List<LocalTrackEntity>) {
+    if (tracks.isEmpty()) return
+    viewModelScope.launch {
+      runCatchingCancellable { localMusic.deleteTracks(tracks) }
+          .onSuccess { result ->
+            when (result) {
+              MusicDeleteResult.Completed -> {
+                runCatchingCancellable {
+                      localMusic.refresh()
+                      runCatchingCancellable {
+                            player.removeMissingLocalTracks(localMusic.trackIds())
+                          }
+                          .onFailure { Log.w("XPOD", "Unable to clean the local music queue", it) }
+                    }
+                    .onSuccess {
+                      _status.value = UiStatus(context.getString(R.string.music_deleted))
+                    }
+                    .onFailure {
+                      Log.w("XPOD", "Unable to refresh local music after deletion", it)
+                      _status.value =
+                          UiStatus(
+                              context.getString(R.string.music_delete_failed),
+                              StatusSeverity.Error,
+                          )
+                    }
+              }
+              is MusicDeleteResult.NeedsUserConfirmation -> {
+                pendingDeleteTracks = tracks
+                deleteRequests.trySend(result.intentSender)
+              }
+            }
+          }
+          .onFailure {
+            Log.w("XPOD", "Unable to delete local music", it)
+            _status.value =
+                UiStatus(context.getString(R.string.music_delete_failed), StatusSeverity.Error)
+          }
+    }
+  }
+
+  override fun onCleared() {
+    deleteRequests.close()
+  }
+}
+
+internal fun tracksInMusicFolder(
+    tracks: List<LocalTrackEntity>,
+    path: String,
+): List<LocalTrackEntity> {
+  val normalizedPath = normalizeMusicPath(path)
+  if (normalizedPath.isBlank()) return emptyList()
+  val prefix = "$normalizedPath/"
+  return tracks.filter { track ->
+    val trackPath = normalizeMusicPath(track.relativePath)
+    trackPath == normalizedPath || trackPath.startsWith(prefix)
   }
 }
 

@@ -289,6 +289,10 @@ internal fun XpodRouteContent(
             togglePlayback = togglePlayback,
             playNext = musicViewModel::playMusicNext,
             addToQueue = musicViewModel::addMusicToQueue,
+            requestDeleteTrack = musicViewModel::requestDeleteTrackConfirmation,
+            requestDeleteFolder = musicViewModel::requestDeleteFolderConfirmation,
+            dismissDeleteConfirmation = musicViewModel::dismissDeleteConfirmation,
+            confirmDelete = musicViewModel::confirmDelete,
         )
     ui.destination == AppRoute.Video ->
         VideoScreen(

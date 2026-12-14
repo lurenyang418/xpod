@@ -18,6 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.LibraryMusic
@@ -27,6 +28,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -72,6 +74,10 @@ internal fun MusicScreen(
     playNext: (LocalTrackEntity) -> Unit,
     addToQueue: (LocalTrackEntity) -> Unit,
     startGlobalScan: () -> Unit = {},
+    requestDeleteTrack: (LocalTrackEntity) -> Unit = {},
+    requestDeleteFolder: (MusicFolder) -> Unit = {},
+    dismissDeleteConfirmation: () -> Unit = {},
+    confirmDelete: () -> Unit = {},
 ) {
   if (state.selectedTreeUri == null) {
     Column(
@@ -278,6 +284,7 @@ internal fun MusicScreen(
               folder = folder,
               enabled = true,
               onOpen = { openFolder(folder.path) },
+              onDelete = { requestDeleteFolder(folder) },
           )
         }
         items(state.visibleTracks, key = { "track:${it.id}" }) { track ->
@@ -292,10 +299,19 @@ internal fun MusicScreen(
               },
               onPlayNext = { playNext(track) },
               onAddToQueue = { addToQueue(track) },
+              onDelete = { requestDeleteTrack(track) },
           )
         }
       }
     }
+  }
+
+  state.deleteTarget?.let { target ->
+    MusicDeleteDialog(
+        target = target,
+        onDismiss = dismissDeleteConfirmation,
+        onConfirm = confirmDelete,
+    )
   }
 }
 
@@ -340,7 +356,12 @@ private fun MusicBreadcrumbs(currentPath: String, openFolder: (String) -> Unit) 
 }
 
 @Composable
-private fun FolderRow(folder: MusicFolder, enabled: Boolean, onOpen: () -> Unit) {
+private fun FolderRow(
+    folder: MusicFolder,
+    enabled: Boolean,
+    onOpen: () -> Unit,
+    onDelete: () -> Unit,
+) {
   Surface(
       color = MaterialTheme.colorScheme.surface,
       shape = MaterialTheme.shapes.medium,
@@ -369,6 +390,16 @@ private fun FolderRow(folder: MusicFolder, enabled: Boolean, onOpen: () -> Unit)
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
       }
+      IconButton(
+          onClick = onDelete,
+          enabled = enabled,
+          modifier = Modifier.testTag("local_music_delete_folder_${folder.path}"),
+      ) {
+        Icon(
+            Icons.Filled.Delete,
+            contentDescription = stringResource(R.string.delete_music_folder),
+        )
+      }
     }
   }
 }
@@ -382,6 +413,7 @@ private fun TrackRow(
     onPlay: () -> Unit,
     onPlayNext: () -> Unit,
     onAddToQueue: () -> Unit,
+    onDelete: () -> Unit,
 ) {
   Surface(
       color =
@@ -438,9 +470,52 @@ private fun TrackRow(
               expanded = false
             },
         )
+        DropdownMenuItem(
+            text = { Text(stringResource(R.string.delete)) },
+            leadingIcon = { Icon(Icons.Filled.Delete, null) },
+            onClick = {
+              onDelete()
+              expanded = false
+            },
+        )
       }
     }
   }
+}
+
+@Composable
+private fun MusicDeleteDialog(
+    target: MusicDeleteTarget,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+  val title =
+      when (target) {
+        is MusicDeleteTarget.Track -> stringResource(R.string.delete_music_title)
+        is MusicDeleteTarget.Folder -> stringResource(R.string.delete_music_folder_title)
+      }
+  val message =
+      when (target) {
+        is MusicDeleteTarget.Track ->
+            stringResource(R.string.delete_music_message, target.track.title)
+        is MusicDeleteTarget.Folder ->
+            pluralStringResource(
+                R.plurals.delete_music_folder_message,
+                target.folder.trackCount,
+                target.folder.trackCount,
+            )
+      }
+  AlertDialog(
+      onDismissRequest = onDismiss,
+      title = { Text(title) },
+      text = { Text(message) },
+      confirmButton = {
+        TextButton(onClick = onConfirm) { Text(stringResource(R.string.delete)) }
+      },
+      dismissButton = {
+        TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+      },
+  )
 }
 
 @Composable

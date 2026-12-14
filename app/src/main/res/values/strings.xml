@@ -379,6 +379,16 @@
     <string name="close_search">Close search</string>
     <string name="all_local_music">All music</string>
     <string name="open_music_folder">Open music folder</string>
+    <string name="delete_music_folder">Delete folder</string>
+    <string name="delete_music_title">Delete track?</string>
+    <string name="delete_music_message">Delete “%1$s” from the device?</string>
+    <string name="delete_music_folder_title">Delete folder tracks?</string>
+    <plurals name="delete_music_folder_message">
+        <item quantity="one">This will delete %1$d audio file from the device.</item>
+        <item quantity="other">This will delete %1$d audio files from the device.</item>
+    </plurals>
+    <string name="music_deleted">Music deleted</string>
+    <string name="music_delete_failed">Could not delete this audio file.</string>
     <plurals name="local_track_count">
         <item quantity="one">%1$d track</item>
         <item quantity="other">%1$d tracks</item>

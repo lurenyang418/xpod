@@ -6,6 +6,7 @@ import app.xpod.ui.music.MusicFolder
 import app.xpod.ui.music.musicFolderContents
 import app.xpod.ui.music.parentMusicFolderPath
 import app.xpod.ui.music.shouldStartAutomaticMusicScan
+import app.xpod.ui.music.tracksInMusicFolder
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -85,6 +86,23 @@ class MusicFolderContentsTest {
     assertEquals("Music", parentMusicFolderPath("Music/Jazz"))
     assertEquals("Music", parentMusicFolderPath("/Music/Jazz"))
     assertEquals("Music", parentMusicFolderPath("Music/Jazz/"))
+  }
+
+  @Test
+  fun tracksInMusicFolderMatchesNestedTracksWithoutMatchingSiblingPrefix() {
+    val tracks =
+        listOf(
+            track("root", "Root", ""),
+            track("jazz", "Jazz", "Jazz"),
+            track("live", "Live", "Jazz/Live"),
+            track("jazz2", "Jazz 2", "Jazz2"),
+        )
+
+    assertEquals(
+        listOf("jazz", "live"),
+        tracksInMusicFolder(tracks, "/Jazz/").map(LocalTrackEntity::id),
+    )
+    assertEquals(emptyList<LocalTrackEntity>(), tracksInMusicFolder(tracks, ""))
   }
 
   private fun track(id: String, title: String, relativePath: String) =

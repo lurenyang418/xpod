@@ -106,6 +106,15 @@ internal fun XpodHome(
   val musicViewModel: MusicViewModel = hiltViewModel()
   val music by musicViewModel.musicState.collectAsStateWithLifecycle()
   val musicStatus by musicViewModel.status.collectAsStateWithLifecycle()
+  val musicDeleteLauncher =
+      rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {
+        musicViewModel.onDeleteConfirmationResult(it.resultCode == Activity.RESULT_OK)
+      }
+  LaunchedEffect(musicViewModel) {
+    musicViewModel.musicDeleteRequests.collect { intentSender ->
+      musicDeleteLauncher.launch(IntentSenderRequest.Builder(intentSender).build())
+    }
+  }
   val videoViewModel: VideoViewModel = hiltViewModel()
   val video by videoViewModel.state.collectAsStateWithLifecycle()
   val videoStatus by videoViewModel.status.collectAsStateWithLifecycle()

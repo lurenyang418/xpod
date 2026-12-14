@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
+import android.content.IntentSender
 import android.content.pm.PackageManager
 import android.database.Cursor
 import android.media.MediaMetadataRetriever
@@ -30,6 +31,12 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 
+sealed interface MusicDeleteResult {
+  data object Completed : MusicDeleteResult
+
+  data class NeedsUserConfirmation(val intentSender: IntentSender) : MusicDeleteResult
+}
+
 @Singleton
 class LocalMusicRepository
 @Inject
@@ -51,10 +58,17 @@ constructor(
       withContext(Dispatchers.IO) {
         val previousTree = settings.localMusicTreeUriValue()
         val selectedTree = uri.toString()
-        context.contentResolver.takePersistableUriPermission(
-            uri,
-            Intent.FLAG_GRANT_READ_URI_PERMISSION,
-        )
+        try {
+          context.contentResolver.takePersistableUriPermission(
+              uri,
+              Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+          )
+        } catch (_: SecurityException) {
+          context.contentResolver.takePersistableUriPermission(
+              uri,
+              Intent.FLAG_GRANT_READ_URI_PERMISSION,
+          )
+        }
         val tracks =
             try {
               scan(uri)
@@ -128,13 +142,46 @@ constructor(
 
   suspend fun trackIds(): Set<String> = database.localTracks().ids().toSet()
 
+  suspend fun deleteTracks(
+      tracks: List<LocalTrackEntity>,
+      requestUserConfirmation: Boolean = true,
+  ): MusicDeleteResult =
+      withContext(Dispatchers.IO) {
+        if (tracks.isEmpty()) return@withContext MusicDeleteResult.Completed
+        val uris = tracks.map { it.documentUri.toUri() }.distinct()
+        val mediaUris = uris.filterNot { DocumentsContract.isDocumentUri(context, it) }
+        if (requestUserConfirmation && mediaUris.isNotEmpty()) {
+          return@withContext MusicDeleteResult.NeedsUserConfirmation(
+              MediaStore.createDeleteRequest(context.contentResolver, mediaUris).intentSender
+          )
+        }
+        uris.forEach { uri ->
+          val deleted =
+              if (DocumentsContract.isDocumentUri(context, uri)) {
+                DocumentsContract.deleteDocument(context.contentResolver, uri)
+              } else {
+                context.contentResolver.delete(uri, null, null) > 0
+              }
+          check(deleted) { "Unable to delete track: $uri" }
+        }
+        MusicDeleteResult.Completed
+      }
+
   private fun releaseTreePermission(uri: Uri) {
     runCatching {
-      context.contentResolver.releasePersistableUriPermission(
-          uri,
-          Intent.FLAG_GRANT_READ_URI_PERMISSION,
-      )
-    }
+          context.contentResolver.releasePersistableUriPermission(
+              uri,
+              Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+          )
+        }
+        .onFailure {
+          runCatching {
+            context.contentResolver.releasePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION,
+            )
+          }
+        }
   }
 
   private suspend fun replaceTracks(tracks: List<LocalTrackEntity>) {

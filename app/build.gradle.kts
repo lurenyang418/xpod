@@ -23,8 +23,8 @@ android {
     applicationId = "tech.lury.xpod"
     minSdk = 33
     targetSdk = 36
-    versionCode = 26
-    versionName = "0.10.6"
+    versionCode = 27
+    versionName = "0.10.7"
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 
