@@ -95,6 +95,7 @@ enum class AppTab {
   Memos,
   Notes,
   Books,
+  Renewals,
   Settings,
 }
 
@@ -107,6 +108,7 @@ internal val defaultTabOrder =
         AppTab.Memos,
         AppTab.Notes,
         AppTab.Books,
+        AppTab.Renewals,
         AppTab.Settings,
     )
 

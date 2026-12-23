@@ -509,4 +509,88 @@
     <string name="book_page">%1$s，第 %2$d 页</string>
     <string name="search_podcast_episodes">搜索单集</string>
     <string name="no_matching_podcast_episodes">没有符合条件的单集</string>
+    <string name="renewals">续费</string>
+    <string name="search_renewals">搜索订阅名称、分类或备注</string>
+    <string name="search_renewals_action">搜索续费项目</string>
+    <string name="renewals_actions">更多续费操作</string>
+    <string name="export_renewals_backup">导出 JSON 备份</string>
+    <string name="import_renewals_backup">导入 JSON 备份</string>
+    <string name="renewal_filter_active">生效中</string>
+    <string name="renewal_filter_paused">已暂停</string>
+    <string name="renewal_filter_all">全部</string>
+    <string name="no_renewals_title">还没有续费倒计时</string>
+    <string name="no_renewals_summary">本地记录付费会员、试用期或到期日，自动计算剩余天数、月均支出并按时提醒。</string>
+    <string name="no_renewals_match">没有符合当前筛选条件的项目。</string>
+    <string name="add_renewal">添加续费</string>
+    <string name="edit_renewal">编辑续费</string>
+    <string name="renewal_name_label">名称</string>
+    <string name="renewal_name_placeholder">例如 iCloud+、Spotify、域名</string>
+    <string name="renewal_name_required">请输入名称</string>
+    <string name="renewal_amount_label">金额（可选）</string>
+    <string name="renewal_amount_placeholder">0.00</string>
+    <string name="renewal_currency_label">币种</string>
+    <string name="renewal_cycle_label">周期</string>
+    <string name="renewal_cycle_monthly">按月</string>
+    <string name="renewal_cycle_quarterly">按季</string>
+    <string name="renewal_cycle_yearly">按年</string>
+    <string name="renewal_cycle_custom">自定义天数</string>
+    <plurals name="renewal_cycle_custom_days">
+        <item quantity="other">每 %1$d 天</item>
+    </plurals>
+    <string name="renewal_cycle_one_time">一次性</string>
+    <string name="renewal_custom_days_label">周期天数</string>
+    <string name="renewal_next_due_label">下次续费 / 到期日期</string>
+    <string name="renewal_pick_date">选择日期</string>
+    <string name="renewal_auto_renew_label">自动续费</string>
+    <string name="renewal_auto_renew_summary">到期后自动顺延到下一个周期</string>
+    <string name="renewal_reminder_label">提前提醒</string>
+    <string name="renewal_reminder_off">不提醒</string>
+    <string name="renewal_reminder_same_day">当天</string>
+    <plurals name="renewal_reminder_days_before">
+        <item quantity="other">提前 %1$d 天</item>
+    </plurals>
+    <string name="renewal_category_label">分类（可选）</string>
+    <string name="renewal_category_placeholder">例如 影音、云服务、AI</string>
+    <string name="renewal_note_label">备注（可选）</string>
+    <string name="renewal_spend_overview">预计支出</string>
+    <plurals name="renewal_active_count">
+        <item quantity="other">%1$d 项生效中</item>
+    </plurals>
+    <string name="renewal_no_priced_items">为周期性订阅填写金额后，将自动汇总月均与年度支出。</string>
+    <string name="renewal_per_month">%1$s / 月</string>
+    <string name="renewal_per_year">%1$s / 年</string>
+    <plurals name="renewal_upcoming_7_days">
+        <item quantity="other">7 天内有 %1$d 项即将到期</item>
+    </plurals>
+    <string name="renewal_status_paused">已暂停</string>
+    <string name="renewal_due_today">今天到期</string>
+    <plurals name="renewal_due_in_days">
+        <item quantity="other">剩 %1$d 天</item>
+    </plurals>
+    <plurals name="renewal_overdue_days">
+        <item quantity="other">已过期 %1$d 天</item>
+    </plurals>
+    <string name="renewal_item_actions">更多项目操作</string>
+    <string name="renewal_mark_renewed">标记已续费</string>
+    <string name="renewal_pause">暂停</string>
+    <string name="renewal_resume">恢复</string>
+    <string name="delete_renewal_title">删除此项？</string>
+    <string name="delete_renewal_message">确定要删除“%1$s”吗？</string>
+    <string name="renewal_saved">已保存</string>
+    <string name="renewal_save_failed">保存失败</string>
+    <string name="renewal_marked_renewed">已顺延至下一周期</string>
+    <string name="renewal_deleted">已删除</string>
+    <string name="renewal_delete_failed">删除失败</string>
+    <plurals name="renewals_exported">
+        <item quantity="other">已导出 %1$d 项续费记录</item>
+    </plurals>
+    <string name="renewals_export_failed">导出续费备份失败</string>
+    <plurals name="renewals_imported">
+        <item quantity="other">已导入 %1$d 项续费记录</item>
+    </plurals>
+    <string name="renewals_import_failed">导入续费备份失败</string>
+    <string name="renewal_notification_channel_name">续费提醒</string>
+    <string name="renewal_notification_channel_description">在订阅续费或项目到期前发送提醒通知</string>
+    <string name="renewal_notification_title">%1$s 续费提醒</string>
+    <string name="renewal_notification_body_price">%1$s · %2$s</string>
 </resources>

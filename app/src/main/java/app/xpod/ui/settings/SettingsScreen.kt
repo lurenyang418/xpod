@@ -564,6 +564,7 @@ internal fun tabLabel(tab: AppTab): String =
           AppTab.Memos -> R.string.memos
           AppTab.Notes -> R.string.notes
           AppTab.Books -> R.string.books
+          AppTab.Renewals -> R.string.renewals
           AppTab.Settings -> R.string.settings
         }
     )

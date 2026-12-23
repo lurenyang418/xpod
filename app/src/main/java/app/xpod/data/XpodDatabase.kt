@@ -18,8 +18,9 @@ import androidx.room.RoomDatabase
             BookProgressEntity::class,
             PlaybackStateEntity::class,
             QueueItemEntity::class,
+            RenewalItemEntity::class,
         ],
-    version = 9,
+    version = 10,
     exportSchema = true,
 )
 abstract class XpodDatabase : RoomDatabase() {
@@ -42,4 +43,6 @@ abstract class XpodDatabase : RoomDatabase() {
   abstract fun bookProgress(): BookProgressDao
 
   abstract fun playback(): PlaybackDao
+
+  abstract fun renewals(): RenewalDao
 }

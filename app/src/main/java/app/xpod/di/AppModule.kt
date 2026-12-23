@@ -35,6 +35,7 @@ object AppModule {
               XpodDatabaseMigrations.MIGRATION_6_7,
               XpodDatabaseMigrations.MIGRATION_7_8,
               XpodDatabaseMigrations.MIGRATION_8_9,
+              XpodDatabaseMigrations.MIGRATION_9_10,
           )
           .build()
 

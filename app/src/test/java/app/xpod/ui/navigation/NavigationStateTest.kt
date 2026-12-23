@@ -64,6 +64,7 @@ class NavigationStateTest {
             AppRoute.Memos,
             AppRoute.Notes,
             AppRoute.Books,
+            AppRoute.Renewals,
             AppRoute.Settings,
         ),
         listOf(
@@ -74,6 +75,7 @@ class NavigationStateTest {
                 AppTab.Memos,
                 AppTab.Notes,
                 AppTab.Books,
+                AppTab.Renewals,
                 AppTab.Settings,
             )
             .toAppRoutes(),

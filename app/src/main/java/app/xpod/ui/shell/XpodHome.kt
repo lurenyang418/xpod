@@ -51,6 +51,7 @@ import app.xpod.ui.notes.NotesViewModel
 import app.xpod.ui.player.MiniPlaybackSummary
 import app.xpod.ui.player.buildPictureInPictureParams
 import app.xpod.ui.podcasts.PodcastHubActions
+import app.xpod.ui.renewals.RenewalsViewModel
 import app.xpod.ui.settings.SettingsViewModel
 import app.xpod.ui.shared.StatusSeverity
 import app.xpod.ui.shared.XPOD_RELEASES_URL
@@ -142,6 +143,19 @@ internal fun XpodHome(
   val notesViewModel: NotesViewModel = hiltViewModel()
   val notes by notesViewModel.state.collectAsStateWithLifecycle()
   val noteEditor by notesViewModel.editorState.collectAsStateWithLifecycle()
+  val renewalsViewModel: RenewalsViewModel = hiltViewModel()
+  val renewals by renewalsViewModel.state.collectAsStateWithLifecycle()
+  val renewalsStatus by renewalsViewModel.status.collectAsStateWithLifecycle()
+  val exportRenewalsLauncher =
+      rememberLauncherForActivityResult(
+          ActivityResultContracts.CreateDocument("application/json")
+      ) { uri ->
+        uri?.let(renewalsViewModel::exportBackup)
+      }
+  val importRenewalsLauncher =
+      rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let(renewalsViewModel::importBackup)
+      }
   val bulkActions by viewModel.bulkActionsState.collectAsStateWithLifecycle()
   val tabOrder by settingsViewModel.tabOrder.collectAsStateWithLifecycle()
   val enabledTabs by settingsViewModel.enabledTabs.collectAsStateWithLifecycle()
@@ -482,6 +496,8 @@ internal fun XpodHome(
       onDismissBooksStatus = booksViewModel::dismissStatus,
       notesStatus = notes.status,
       onDismissNotesStatus = notesViewModel::dismissStatus,
+      renewalsStatus = renewalsStatus,
+      onDismissRenewalsStatus = renewalsViewModel::dismissStatus,
   )
   LaunchedEffect(destination) {
     when (destination) {
@@ -626,6 +642,7 @@ internal fun XpodHome(
                 selectedNoteId = selectedNoteId,
                 notes = notes,
                 noteEditor = noteEditor,
+                renewals = renewals,
                 fullPlayer = fullPlayer,
                 visibleRoutes = visibleRoutes,
             ),
@@ -635,6 +652,7 @@ internal fun XpodHome(
         videoViewModel = videoViewModel,
         booksViewModel = booksViewModel,
         notesViewModel = notesViewModel,
+        renewalsViewModel = renewalsViewModel,
         podcastHubActions = podcastHubActions,
         playEpisode = playEpisode,
         handleDownload = handleDownload,
@@ -702,6 +720,11 @@ internal fun XpodHome(
             }
           }
         },
+        onExportRenewals = { exportRenewalsLauncher.launch("xpod-renewals.json") },
+        onImportRenewals = {
+          importRenewalsLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+        },
+        onRequestNotificationPermission = requestNotificationPermission,
         theme = theme,
         dynamic = dynamic,
         wifiOnlyDownloads = wifiOnlyDownloads,

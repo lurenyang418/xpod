@@ -20,6 +20,8 @@ internal fun XpodHomeStatusEffects(
     onDismissBooksStatus: () -> Unit,
     notesStatus: UiStatus?,
     onDismissNotesStatus: () -> Unit,
+    renewalsStatus: UiStatus?,
+    onDismissRenewalsStatus: () -> Unit,
 ) {
   LaunchedEffect(mainStatus) {
     mainStatus?.let {
@@ -55,6 +57,12 @@ internal fun XpodHomeStatusEffects(
     notesStatus?.let {
       snackbar.showXpodSnackbar(it)
       onDismissNotesStatus()
+    }
+  }
+  LaunchedEffect(renewalsStatus) {
+    renewalsStatus?.let {
+      snackbar.showXpodSnackbar(it)
+      onDismissRenewalsStatus()
     }
   }
 }

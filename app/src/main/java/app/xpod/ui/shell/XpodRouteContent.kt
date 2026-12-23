@@ -46,6 +46,9 @@ import app.xpod.ui.podcasts.PodcastHubActions
 import app.xpod.ui.podcasts.PodcastHubScreen
 import app.xpod.ui.reader.ArticleReaderScreen
 import app.xpod.ui.reader.ReaderScreen
+import app.xpod.ui.renewals.RenewalsScreen
+import app.xpod.ui.renewals.RenewalsUiState
+import app.xpod.ui.renewals.RenewalsViewModel
 import app.xpod.ui.settings.SettingsScreen
 import app.xpod.ui.settings.SettingsViewModel
 import app.xpod.ui.video.VideoPlayerScreen
@@ -82,6 +85,7 @@ internal data class XpodRouteUiState(
     val selectedArticle: ArticleEntity?,
     val selectedBookId: String?,
     val selectedNoteId: Long?,
+    val renewals: RenewalsUiState,
     val fullPlayer: Boolean,
     val visibleRoutes: List<AppRoute>,
 )
@@ -102,6 +106,7 @@ internal fun XpodRouteContent(
     videoViewModel: VideoViewModel,
     booksViewModel: BooksViewModel,
     notesViewModel: NotesViewModel,
+    renewalsViewModel: RenewalsViewModel,
     podcastHubActions: PodcastHubActions,
     playEpisode: (EpisodeEntity) -> Unit,
     handleDownload: (EpisodeEntity) -> Unit,
@@ -127,6 +132,9 @@ internal fun XpodRouteContent(
     memosManageActions: MemosManageActions,
     onShareMarkdownText: () -> Unit,
     onShareMarkdownFile: () -> Unit,
+    onExportRenewals: () -> Unit,
+    onImportRenewals: () -> Unit,
+    onRequestNotificationPermission: () -> Unit,
     theme: ThemeMode,
     dynamic: Boolean,
     wifiOnlyDownloads: Boolean,
@@ -378,6 +386,25 @@ internal fun XpodRouteContent(
             onSortChanged = notesViewModel::setSort,
             onImportMarkdown = { notesViewModel.importMarkdown(it, viewModel::openNote) },
             onExportZip = notesViewModel::exportZip,
+        )
+    ui.destination == AppRoute.Renewals ->
+        RenewalsScreen(
+            state = ui.renewals,
+            onVisible = renewalsViewModel::onScreenVisible,
+            setFilter = renewalsViewModel::setFilter,
+            setQuery = renewalsViewModel::setQuery,
+            openNewEditor = renewalsViewModel::openNewEditor,
+            openEditEditor = renewalsViewModel::openEditEditor,
+            dismissEditor = renewalsViewModel::dismissEditor,
+            updateEditor = renewalsViewModel::updateEditor,
+            saveEditor = { renewalsViewModel.saveEditor(onRequestNotificationPermission) },
+            markRenewed = renewalsViewModel::markRenewed,
+            togglePaused = renewalsViewModel::togglePaused,
+            requestDelete = renewalsViewModel::requestDelete,
+            dismissDelete = renewalsViewModel::dismissDelete,
+            confirmDelete = renewalsViewModel::confirmDelete,
+            exportBackup = onExportRenewals,
+            importBackup = onImportRenewals,
         )
     else ->
         SettingsScreen(

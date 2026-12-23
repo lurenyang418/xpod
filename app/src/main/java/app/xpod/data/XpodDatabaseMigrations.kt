@@ -182,4 +182,16 @@ object XpodDatabaseMigrations {
           )
         }
       }
+
+  val MIGRATION_9_10 =
+      object : Migration(9, 10) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+          db.execSQL(
+              "CREATE TABLE IF NOT EXISTS `RenewalItemEntity` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, `amountMinor` INTEGER, `currencyCode` TEXT NOT NULL, `billingCycle` TEXT NOT NULL, `customCycleDays` INTEGER, `nextDueEpochDay` INTEGER NOT NULL, `autoRenew` INTEGER NOT NULL, `reminderDaysBefore` INTEGER NOT NULL, `category` TEXT NOT NULL, `note` TEXT NOT NULL, `isPaused` INTEGER NOT NULL, `lastNotifiedDueEpochDay` INTEGER, `createdEpochMs` INTEGER NOT NULL, `modifiedEpochMs` INTEGER NOT NULL)"
+          )
+          db.execSQL(
+              "CREATE INDEX IF NOT EXISTS `index_RenewalItemEntity_nextDueEpochDay` ON `RenewalItemEntity` (`nextDueEpochDay`)"
+          )
+        }
+      }
 }

@@ -254,3 +254,22 @@ data class BookWithProgress(
     val progressUpdatedEpochMs: Long?,
     val readingSeconds: Long?,
 )
+
+@Entity(indices = [Index(value = ["nextDueEpochDay"])])
+data class RenewalItemEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val amountMinor: Long? = null,
+    val currencyCode: String = "CNY",
+    val billingCycle: String = "Monthly",
+    val customCycleDays: Int? = null,
+    val nextDueEpochDay: Long,
+    val autoRenew: Boolean = true,
+    val reminderDaysBefore: Int = 3,
+    val category: String = "",
+    val note: String = "",
+    val isPaused: Boolean = false,
+    val lastNotifiedDueEpochDay: Long? = null,
+    val createdEpochMs: Long = 0,
+    val modifiedEpochMs: Long = 0,
+)

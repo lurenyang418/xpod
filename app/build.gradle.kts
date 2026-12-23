@@ -18,13 +18,14 @@ if (signingPropertiesFile.exists()) {
 android {
   namespace = "app.xpod"
   compileSdk { version = release(37) { minorApiLevel = 2 } }
+  buildToolsVersion = "37.0.0"
 
   defaultConfig {
     applicationId = "tech.lury.xpod"
     minSdk = 33
     targetSdk = 36
-    versionCode = 27
-    versionName = "0.10.7"
+    versionCode = 28
+    versionName = "0.10.8"
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 

@@ -528,4 +528,96 @@
     <string name="book_page">%1$s, page %2$d</string>
     <string name="search_podcast_episodes">Search episodes</string>
     <string name="no_matching_podcast_episodes">No matching episodes</string>
+    <string name="renewals">Renewals</string>
+    <string name="search_renewals">Search subscriptions or notes</string>
+    <string name="search_renewals_action">Search renewals</string>
+    <string name="renewals_actions">Renewals actions</string>
+    <string name="export_renewals_backup">Export JSON backup</string>
+    <string name="import_renewals_backup">Import JSON backup</string>
+    <string name="renewal_filter_active">Active</string>
+    <string name="renewal_filter_paused">Paused</string>
+    <string name="renewal_filter_all">All</string>
+    <string name="no_renewals_title">No renewals tracked yet</string>
+    <string name="no_renewals_summary">Track paid subscriptions, trials, and expiration dates locally with automatic countdowns and reminders.</string>
+    <string name="no_renewals_match">No renewals match these filters.</string>
+    <string name="add_renewal">Add renewal</string>
+    <string name="edit_renewal">Edit renewal</string>
+    <string name="renewal_name_label">Name</string>
+    <string name="renewal_name_placeholder">e.g. iCloud+, Spotify, Domain</string>
+    <string name="renewal_name_required">Enter a name</string>
+    <string name="renewal_amount_label">Price (optional)</string>
+    <string name="renewal_amount_placeholder">0.00</string>
+    <string name="renewal_currency_label">Currency</string>
+    <string name="renewal_cycle_label">Billing cycle</string>
+    <string name="renewal_cycle_monthly">Monthly</string>
+    <string name="renewal_cycle_quarterly">Quarterly</string>
+    <string name="renewal_cycle_yearly">Yearly</string>
+    <string name="renewal_cycle_custom">Custom days</string>
+    <plurals name="renewal_cycle_custom_days">
+        <item quantity="one">Every %1$d day</item>
+        <item quantity="other">Every %1$d days</item>
+    </plurals>
+    <string name="renewal_cycle_one_time">One-time</string>
+    <string name="renewal_custom_days_label">Cycle length (days)</string>
+    <string name="renewal_next_due_label">Next due date</string>
+    <string name="renewal_pick_date">Pick date</string>
+    <string name="renewal_auto_renew_label">Auto-renew</string>
+    <string name="renewal_auto_renew_summary">Automatically advance to the next cycle after the due date</string>
+    <string name="renewal_reminder_label">Reminder</string>
+    <string name="renewal_reminder_off">Off</string>
+    <string name="renewal_reminder_same_day">Same day</string>
+    <plurals name="renewal_reminder_days_before">
+        <item quantity="one">%1$d day before</item>
+        <item quantity="other">%1$d days before</item>
+    </plurals>
+    <string name="renewal_category_label">Category (optional)</string>
+    <string name="renewal_category_placeholder">e.g. Media, Cloud, AI</string>
+    <string name="renewal_note_label">Note (optional)</string>
+    <string name="renewal_spend_overview">Estimated spend</string>
+    <plurals name="renewal_active_count">
+        <item quantity="one">%1$d active</item>
+        <item quantity="other">%1$d active</item>
+    </plurals>
+    <string name="renewal_no_priced_items">Add a price to recurring items to see monthly and yearly totals.</string>
+    <string name="renewal_per_month">%1$s / mo</string>
+    <string name="renewal_per_year">%1$s / yr</string>
+    <plurals name="renewal_upcoming_7_days">
+        <item quantity="one">%1$d renewal due within 7 days</item>
+        <item quantity="other">%1$d renewals due within 7 days</item>
+    </plurals>
+    <string name="renewal_status_paused">Paused</string>
+    <string name="renewal_due_today">Due today</string>
+    <plurals name="renewal_due_in_days">
+        <item quantity="one">In %1$d day</item>
+        <item quantity="other">In %1$d days</item>
+    </plurals>
+    <plurals name="renewal_overdue_days">
+        <item quantity="one">Overdue %1$d day</item>
+        <item quantity="other">Overdue %1$d days</item>
+    </plurals>
+    <string name="renewal_item_actions">More renewal actions</string>
+    <string name="renewal_mark_renewed">Mark renewed</string>
+    <string name="renewal_pause">Pause</string>
+    <string name="renewal_resume">Resume</string>
+    <string name="delete_renewal_title">Delete renewal?</string>
+    <string name="delete_renewal_message">Delete “%1$s” from your renewals list?</string>
+    <string name="renewal_saved">Renewal saved</string>
+    <string name="renewal_save_failed">Could not save renewal</string>
+    <string name="renewal_marked_renewed">Advanced to next cycle</string>
+    <string name="renewal_deleted">Renewal deleted</string>
+    <string name="renewal_delete_failed">Could not delete renewal</string>
+    <plurals name="renewals_exported">
+        <item quantity="one">Exported %1$d renewal</item>
+        <item quantity="other">Exported %1$d renewals</item>
+    </plurals>
+    <string name="renewals_export_failed">Could not export renewals</string>
+    <plurals name="renewals_imported">
+        <item quantity="one">Imported %1$d renewal</item>
+        <item quantity="other">Imported %1$d renewals</item>
+    </plurals>
+    <string name="renewals_import_failed">Could not import renewals</string>
+    <string name="renewal_notification_channel_name">Renewal reminders</string>
+    <string name="renewal_notification_channel_description">Notifications before tracked subscriptions or expirations are due</string>
+    <string name="renewal_notification_title">%1$s renewal reminder</string>
+    <string name="renewal_notification_body_price">%1$s · %2$s</string>
 </resources>

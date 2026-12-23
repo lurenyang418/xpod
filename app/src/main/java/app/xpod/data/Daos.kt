@@ -259,3 +259,25 @@ interface PlaybackDao {
   )
   suspend fun clearStateForPodcast(podcastId: String)
 }
+
+@Dao
+interface RenewalDao {
+  @Query("SELECT * FROM RenewalItemEntity ORDER BY isPaused ASC, nextDueEpochDay ASC, id ASC")
+  fun observeAll(): Flow<List<RenewalItemEntity>>
+
+  @Query("SELECT * FROM RenewalItemEntity ORDER BY isPaused ASC, nextDueEpochDay ASC, id ASC")
+  suspend fun all(): List<RenewalItemEntity>
+
+  @Query("SELECT * FROM RenewalItemEntity WHERE id = :id")
+  suspend fun find(id: Long): RenewalItemEntity?
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun upsert(item: RenewalItemEntity): Long
+
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  suspend fun upsertAll(items: List<RenewalItemEntity>)
+
+  @Query("DELETE FROM RenewalItemEntity WHERE id = :id") suspend fun delete(id: Long)
+
+  @Query("UPDATE RenewalItemEntity SET lastNotifiedDueEpochDay = :dueEpochDay WHERE id = :id")
+  suspend fun markNotified(id: Long, dueEpochDay: Long)
+}

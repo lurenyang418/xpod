@@ -21,6 +21,7 @@ internal enum class AppRoute(val key: String) {
   Memos("memos"),
   Notes("notes"),
   Books("books"),
+  Renewals("renewals"),
   Settings("settings"),
 }
 
@@ -171,6 +172,7 @@ internal fun AppTab.toAppRoute(): AppRoute =
       AppTab.Memos -> AppRoute.Memos
       AppTab.Notes -> AppRoute.Notes
       AppTab.Books -> AppRoute.Books
+      AppTab.Renewals -> AppRoute.Renewals
       AppTab.Settings -> AppRoute.Settings
     }
 

@@ -6,6 +6,7 @@ import androidx.compose.material.icons.automirrored.filled.Article
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.Notes
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.EventRepeat
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.RssFeed
 import androidx.compose.material.icons.filled.Settings
@@ -68,6 +69,7 @@ internal fun DestinationIcon(destination: AppRoute) =
       AppRoute.Memos -> Icon(Icons.AutoMirrored.Filled.Notes, null)
       AppRoute.Notes -> Icon(Icons.Filled.Description, null)
       AppRoute.Books -> Icon(Icons.AutoMirrored.Filled.MenuBook, null)
+      AppRoute.Renewals -> Icon(Icons.Filled.EventRepeat, null)
       AppRoute.Settings -> Icon(Icons.Filled.Settings, null)
     }
 
@@ -80,6 +82,7 @@ internal fun destinationLabelResource(destination: AppRoute): Int =
       AppRoute.Memos -> R.string.memos
       AppRoute.Notes -> R.string.notes
       AppRoute.Books -> R.string.books
+      AppRoute.Renewals -> R.string.renewals
       AppRoute.Settings -> R.string.settings
     }
 

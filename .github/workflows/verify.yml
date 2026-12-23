@@ -30,7 +30,7 @@ jobs:
         uses: android-actions/setup-android@v4
 
       - name: Install Android 17 QPR2 SDK
-        run: sdkmanager "platforms;android-37.2"
+        run: sdkmanager "platforms;android-37.2" "build-tools;37.0.0"
 
       - name: Run checks
         run: ./gradlew spotlessCheck testDebugUnitTest assembleDebug lintDebug
