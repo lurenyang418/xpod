@@ -159,6 +159,8 @@ internal fun XpodHome(
   val bulkActions by viewModel.bulkActionsState.collectAsStateWithLifecycle()
   val tabOrder by settingsViewModel.tabOrder.collectAsStateWithLifecycle()
   val enabledTabs by settingsViewModel.enabledTabs.collectAsStateWithLifecycle()
+  val webDav by settingsViewModel.webDav.collectAsStateWithLifecycle()
+  val settingsStatus by settingsViewModel.status.collectAsStateWithLifecycle()
   val visibleTabs = tabOrder.filter(enabledTabs::contains)
   val visibleRoutes = visibleTabs.toAppRoutes()
   val latestVisibleRoutes = rememberUpdatedState(visibleRoutes)
@@ -498,6 +500,8 @@ internal fun XpodHome(
       onDismissNotesStatus = notesViewModel::dismissStatus,
       renewalsStatus = renewalsStatus,
       onDismissRenewalsStatus = renewalsViewModel::dismissStatus,
+      settingsStatus = settingsStatus,
+      onDismissSettingsStatus = settingsViewModel::dismissStatus,
   )
   LaunchedEffect(destination) {
     when (destination) {
@@ -643,6 +647,7 @@ internal fun XpodHome(
                 notes = notes,
                 noteEditor = noteEditor,
                 renewals = renewals,
+                webDav = webDav,
                 fullPlayer = fullPlayer,
                 visibleRoutes = visibleRoutes,
             ),

@@ -132,12 +132,39 @@ constructor(
       }
 
   suspend fun importOpml(input: InputStream): Result<OpmlImportReport> =
+      importOpml(input, skipExisting = false)
+
+  suspend fun importMissingOpml(input: InputStream): Result<OpmlImportReport> =
+      importOpml(input, skipExisting = true)
+
+  suspend fun exportOpmlBytes(): Pair<ByteArray, Int> =
+      withContext(Dispatchers.IO) {
+        val allPodcasts = podcasts.allPodcasts()
+        val allArticleFeeds = reader.allFeeds()
+        val output = java.io.ByteArrayOutputStream()
+        OpmlCodec.write(output, allPodcasts, allArticleFeeds)
+        output.toByteArray() to (allPodcasts.size + allArticleFeeds.size)
+      }
+
+  private suspend fun importOpml(
+      input: InputStream,
+      skipExisting: Boolean,
+  ): Result<OpmlImportReport> =
       withContext(Dispatchers.IO) {
         runCatchingCancellable {
           val urls = OpmlCodec.read(input)
+          val targetUrls =
+              if (skipExisting) {
+                val existingUrls =
+                    podcasts.allPodcasts().mapTo(mutableSetOf()) { it.feedUrl } +
+                        reader.allFeeds().mapTo(mutableSetOf()) { it.feedUrl }
+                urls.filterNot(existingUrls::contains)
+              } else {
+                urls
+              }
           val concurrency = Semaphore(MAX_CONCURRENT_IMPORTS)
           val results = coroutineScope {
-            urls
+            targetUrls
                 .map { url ->
                   async {
                     val result = concurrency.withPermit { addOrRefresh(url) }
@@ -150,8 +177,8 @@ constructor(
             result.exceptionOrNull()?.let { OpmlImportFailure(url, it) }
           }
           OpmlImportReport(
-              attempted = urls.size,
-              imported = urls.size - failures.size,
+              attempted = targetUrls.size,
+              imported = targetUrls.size - failures.size,
               failures = failures,
           )
         }

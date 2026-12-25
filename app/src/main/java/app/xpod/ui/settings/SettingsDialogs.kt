@@ -1,30 +1,42 @@
 package app.xpod.ui.settings
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddLink
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.LinkOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,12 +44,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import app.xpod.R
 import app.xpod.data.AppTab
@@ -60,6 +75,11 @@ internal fun SettingsDialogs(
     configureCloudMemos: (String, String, () -> Unit) -> Unit,
     disconnectCloudMemos: () -> Unit,
     onDismissCloudMemos: () -> Unit,
+    showWebDav: Boolean = false,
+    webDav: WebDavUiState = WebDavUiState(),
+    configureWebDav: (String, String, String, String, () -> Unit) -> Unit = { _, _, _, _, _ -> },
+    disconnectWebDav: () -> Unit = {},
+    onDismissWebDav: () -> Unit = {},
 ) {
   if (showTabOrder) {
     TabOrderDialog(
@@ -83,6 +103,14 @@ internal fun SettingsDialogs(
         configure = configureCloudMemos,
         disconnect = disconnectCloudMemos,
         onDismiss = onDismissCloudMemos,
+    )
+  }
+  if (showWebDav) {
+    WebDavConnectionDialog(
+        state = webDav,
+        onDismiss = onDismissWebDav,
+        configure = configureWebDav,
+        disconnect = disconnectWebDav,
     )
   }
 }
@@ -281,6 +309,184 @@ private fun CloudMemosDialog(
             Text(stringResource(R.string.cancel))
           }
         }
+      },
+  )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun WebDavConnectionDialog(
+    state: WebDavUiState,
+    onDismiss: () -> Unit,
+    configure: (String, String, String, String, () -> Unit) -> Unit,
+    disconnect: () -> Unit,
+) {
+  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+  var serverUrl by remember(state.serverUrl) { mutableStateOf(state.serverUrl) }
+  var username by remember(state.username) { mutableStateOf(state.username) }
+  var password by remember { mutableStateOf("") }
+  var remoteFolder by remember(state.remoteFolder) { mutableStateOf(state.remoteFolder) }
+  val canSubmit =
+      !state.isBusy &&
+          normalizedHttpsUrl(serverUrl) != null &&
+          username.isNotBlank() &&
+          (password.isNotEmpty() || state.isConfigured)
+
+  ModalBottomSheet(
+      onDismissRequest = { if (!state.isBusy) onDismiss() },
+      sheetState = sheetState,
+  ) {
+    Column(
+        modifier = Modifier.fillMaxWidth().imePadding().padding(horizontal = 20.dp),
+    ) {
+      Row(
+          modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+          verticalAlignment = Alignment.CenterVertically,
+      ) {
+        IconButton(onClick = onDismiss, enabled = !state.isBusy) {
+          Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.cancel))
+        }
+        Text(
+            stringResource(R.string.webdav_sync),
+            modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+            style = MaterialTheme.typography.titleLarge,
+        )
+        if (state.isConfigured) {
+          IconButton(
+              onClick = {
+                disconnect()
+                onDismiss()
+              },
+              enabled = !state.isBusy,
+          ) {
+            Icon(
+                Icons.Filled.LinkOff,
+                contentDescription = stringResource(R.string.cloud_memos_disconnect),
+                tint = MaterialTheme.colorScheme.error,
+            )
+          }
+        }
+        FilledIconButton(
+            onClick = {
+              val normalizedUrl = normalizedHttpsUrl(serverUrl) ?: return@FilledIconButton
+              configure(normalizedUrl, username.trim(), password, remoteFolder.trim()) {
+                onDismiss()
+              }
+            },
+            enabled = canSubmit,
+        ) {
+          if (state.isBusy) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(18.dp),
+                strokeWidth = 2.dp,
+                color = MaterialTheme.colorScheme.onPrimary,
+            )
+          } else {
+            Icon(
+                Icons.Filled.Check,
+                contentDescription =
+                    stringResource(
+                        if (state.isConfigured) R.string.cloud_memos_verify
+                        else R.string.cloud_memos_connect
+                    ),
+            )
+          }
+        }
+      }
+
+      Column(
+          modifier =
+              Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 24.dp),
+          verticalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        CompactOutlinedTextField(
+            value = serverUrl,
+            onValueChange = { serverUrl = it },
+            label = stringResource(R.string.webdav_server_url),
+            placeholder = "https://dav.jianguoyun.com/dav/",
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        CompactOutlinedTextField(
+            value = username,
+            onValueChange = { username = it },
+            label = stringResource(R.string.webdav_username),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        CompactOutlinedTextField(
+            value = password,
+            onValueChange = { password = it },
+            label = stringResource(R.string.webdav_password),
+            supportingText =
+                stringResource(
+                    if (state.isConfigured) R.string.webdav_password_saved
+                    else R.string.webdav_password_hint
+                ),
+            visualTransformation = PasswordVisualTransformation(),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        CompactOutlinedTextField(
+            value = remoteFolder,
+            onValueChange = { remoteFolder = it },
+            label = stringResource(R.string.webdav_remote_folder),
+            placeholder = "XPOD",
+            modifier = Modifier.fillMaxWidth(),
+        )
+      }
+    }
+  }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CompactOutlinedTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    modifier: Modifier = Modifier,
+    placeholder: String? = null,
+    supportingText: String? = null,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    visualTransformation: VisualTransformation = VisualTransformation.None,
+) {
+  val interactionSource = remember { MutableInteractionSource() }
+  val colors = OutlinedTextFieldDefaults.colors()
+  val textStyle =
+      MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface)
+  BasicTextField(
+      value = value,
+      onValueChange = onValueChange,
+      modifier = modifier.padding(top = 8.dp).defaultMinSize(minHeight = 46.dp),
+      singleLine = true,
+      textStyle = textStyle,
+      keyboardOptions = keyboardOptions,
+      visualTransformation = visualTransformation,
+      interactionSource = interactionSource,
+      cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+      decorationBox = { innerTextField ->
+        OutlinedTextFieldDefaults.DecorationBox(
+            value = value,
+            innerTextField = innerTextField,
+            enabled = true,
+            singleLine = true,
+            visualTransformation = visualTransformation,
+            interactionSource = interactionSource,
+            label = { Text(label, style = MaterialTheme.typography.bodyMedium) },
+            placeholder =
+                placeholder?.let { { Text(it, style = MaterialTheme.typography.bodyMedium) } },
+            supportingText =
+                supportingText?.let { { Text(it, style = MaterialTheme.typography.bodySmall) } },
+            colors = colors,
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+            container = {
+              OutlinedTextFieldDefaults.Container(
+                  enabled = true,
+                  isError = false,
+                  interactionSource = interactionSource,
+                  colors = colors,
+              )
+            },
+        )
       },
   )
 }

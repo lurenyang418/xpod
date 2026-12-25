@@ -51,6 +51,7 @@ import app.xpod.ui.renewals.RenewalsUiState
 import app.xpod.ui.renewals.RenewalsViewModel
 import app.xpod.ui.settings.SettingsScreen
 import app.xpod.ui.settings.SettingsViewModel
+import app.xpod.ui.settings.WebDavUiState
 import app.xpod.ui.video.VideoPlayerScreen
 import app.xpod.ui.video.VideoScreen
 import app.xpod.ui.video.VideoUiState
@@ -86,6 +87,7 @@ internal data class XpodRouteUiState(
     val selectedBookId: String?,
     val selectedNoteId: Long?,
     val renewals: RenewalsUiState,
+    val webDav: WebDavUiState = WebDavUiState(),
     val fullPlayer: Boolean,
     val visibleRoutes: List<AppRoute>,
 )
@@ -439,6 +441,12 @@ internal fun XpodRouteContent(
             setTabEnabled = settingsViewModel::setTabEnabled,
             isAddingFeed = ui.isAddingFeed,
             feedAddedToken = ui.feedAddedToken,
+            webDav = ui.webDav,
+            configureWebDav = settingsViewModel::configureWebDav,
+            disconnectWebDav = settingsViewModel::disconnectWebDav,
+            syncWebDav = settingsViewModel::syncWebDav,
+            uploadWebDav = settingsViewModel::uploadWebDav,
+            downloadWebDav = settingsViewModel::downloadWebDav,
         )
   }
 }

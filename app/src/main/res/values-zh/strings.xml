@@ -593,4 +593,35 @@
     <string name="renewal_notification_channel_description">在订阅续费或项目到期前发送提醒通知</string>
     <string name="renewal_notification_title">%1$s 续费提醒</string>
     <string name="renewal_notification_body_price">%1$s · %2$s</string>
+    <string name="webdav_sync">WebDAV 同步</string>
+    <string name="webdav_not_connected">未连接</string>
+    <string name="webdav_configure">配置 WebDAV</string>
+    <string name="webdav_server_url">服务器地址</string>
+    <string name="webdav_username">用户名</string>
+    <string name="webdav_password">密码</string>
+    <string name="webdav_password_saved">留空则保留已保存的密码</string>
+    <string name="webdav_password_hint">如使用坚果云等服务，请填写应用专用密码</string>
+    <string name="webdav_remote_folder">同步文件夹</string>
+    <string name="webdav_sync_now">双向同步订阅</string>
+    <string name="webdav_upload">上传订阅备份</string>
+    <string name="webdav_download">拉取合并订阅</string>
+    <string name="webdav_connected">WebDAV 已连接</string>
+    <string name="webdav_disconnected">已断开 WebDAV</string>
+    <string name="webdav_connect_failed_reason">无法连接 WebDAV：%1$s</string>
+    <string name="webdav_sync_failed">WebDAV 同步失败</string>
+    <string name="webdav_sync_failed_reason">WebDAV 同步失败：%1$s</string>
+    <string name="webdav_synced">同步完成：拉取 %1$d 个新订阅，上传共 %2$d 个订阅</string>
+    <string name="webdav_synced_with_failures">同步完成：拉取 %1$d 个，上传共 %2$d 个（%3$d 个失败）</string>
+    <plurals name="webdav_uploaded">
+        <item quantity="other">已上传 %1$d 个订阅到 WebDAV</item>
+    </plurals>
+    <plurals name="webdav_downloaded">
+        <item quantity="other">已从 WebDAV 导入 %1$d 个新订阅</item>
+    </plurals>
+    <string name="webdav_downloaded_with_failures">已导入 %1$d 个新订阅（%2$d 个失败）</string>
+    <string name="webdav_already_up_to_date">本地订阅已是最新</string>
+    <string name="webdav_error_credentials">请填写用户名和密码</string>
+    <string name="webdav_error_path">远程路径格式无效</string>
+    <string name="webdav_error_auth">认证失败，请检查用户名或应用密码</string>
+    <string name="webdav_error_not_found">远程 OPML 文件尚不存在</string>
 </resources>

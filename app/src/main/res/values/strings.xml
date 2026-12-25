@@ -620,4 +620,37 @@
     <string name="renewal_notification_channel_description">Notifications before tracked subscriptions or expirations are due</string>
     <string name="renewal_notification_title">%1$s renewal reminder</string>
     <string name="renewal_notification_body_price">%1$s · %2$s</string>
+    <string name="webdav_sync">WebDAV sync</string>
+    <string name="webdav_not_connected">Not connected</string>
+    <string name="webdav_configure">Configure WebDAV</string>
+    <string name="webdav_server_url">Server URL</string>
+    <string name="webdav_username">Username</string>
+    <string name="webdav_password">Password</string>
+    <string name="webdav_password_saved">Leave blank to keep the saved password</string>
+    <string name="webdav_password_hint">Use an app-specific password if required</string>
+    <string name="webdav_remote_folder">Sync folder</string>
+    <string name="webdav_sync_now">Sync subscriptions</string>
+    <string name="webdav_upload">Upload subscriptions</string>
+    <string name="webdav_download">Download subscriptions</string>
+    <string name="webdav_connected">WebDAV connected</string>
+    <string name="webdav_disconnected">WebDAV disconnected</string>
+    <string name="webdav_connect_failed_reason">Could not connect WebDAV: %1$s</string>
+    <string name="webdav_sync_failed">WebDAV sync failed</string>
+    <string name="webdav_sync_failed_reason">WebDAV sync failed: %1$s</string>
+    <string name="webdav_synced">Synced: %1$d new imported, %2$d total uploaded</string>
+    <string name="webdav_synced_with_failures">Synced: %1$d imported, %2$d uploaded (%3$d failed)</string>
+    <plurals name="webdav_uploaded">
+        <item quantity="one">Uploaded %1$d subscription to WebDAV</item>
+        <item quantity="other">Uploaded %1$d subscriptions to WebDAV</item>
+    </plurals>
+    <plurals name="webdav_downloaded">
+        <item quantity="one">Imported %1$d new subscription from WebDAV</item>
+        <item quantity="other">Imported %1$d new subscriptions from WebDAV</item>
+    </plurals>
+    <string name="webdav_downloaded_with_failures">Imported %1$d new subscriptions (%2$d failed)</string>
+    <string name="webdav_already_up_to_date">Subscriptions are already up to date</string>
+    <string name="webdav_error_credentials">Username and password are required</string>
+    <string name="webdav_error_path">Invalid remote path</string>
+    <string name="webdav_error_auth">Authentication failed</string>
+    <string name="webdav_error_not_found">Remote OPML file does not exist yet</string>
 </resources>

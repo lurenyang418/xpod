@@ -26,6 +26,9 @@ import androidx.compose.material.icons.filled.AutoStories
 import androidx.compose.material.icons.filled.BrightnessAuto
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Cloud
+import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.CloudSync
+import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Download
@@ -38,6 +41,7 @@ import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -68,6 +72,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -113,10 +118,17 @@ internal fun SettingsScreen(
     setTabEnabled: (AppTab, Boolean) -> Unit,
     isAddingFeed: Boolean = false,
     feedAddedToken: Int = 0,
+    webDav: WebDavUiState = WebDavUiState(),
+    configureWebDav: (String, String, String, String, () -> Unit) -> Unit = { _, _, _, _, _ -> },
+    disconnectWebDav: () -> Unit = {},
+    syncWebDav: () -> Unit = {},
+    uploadWebDav: () -> Unit = {},
+    downloadWebDav: () -> Unit = {},
 ) {
   var showTabOrder by rememberSaveable { mutableStateOf(false) }
   var showAddSubscription by rememberSaveable { mutableStateOf(false) }
   var showCloudMemos by rememberSaveable { mutableStateOf(false) }
+  var showWebDav by rememberSaveable { mutableStateOf(false) }
   var lastHandledFeedAddedToken by rememberSaveable { mutableStateOf(feedAddedToken) }
   LaunchedEffect(feedAddedToken) {
     if (feedAddedToken != lastHandledFeedAddedToken) {
@@ -397,6 +409,93 @@ internal fun SettingsScreen(
             )
           }
         }
+        HorizontalDivider()
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+            Text(stringResource(R.string.webdav_sync), style = MaterialTheme.typography.titleSmall)
+            Text(
+                if (webDav.isConfigured) {
+                  if (webDav.remoteFolder.isNotEmpty()) {
+                    "${webDav.serverUrl}${webDav.remoteFolder}/"
+                  } else {
+                    webDav.serverUrl
+                  }
+                } else {
+                  stringResource(R.string.webdav_not_connected)
+                },
+                color =
+                    if (webDav.isConfigured) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+          }
+          if (webDav.isBusy) {
+            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+          }
+        }
+        if (webDav.isConfigured) {
+          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilledTonalButton(
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(horizontal = 8.dp),
+                onClick = syncWebDav,
+                enabled = !webDav.isBusy,
+            ) {
+              Icon(
+                  Icons.Filled.CloudSync,
+                  contentDescription = stringResource(R.string.webdav_sync_now),
+              )
+            }
+            FilledTonalButton(
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(horizontal = 8.dp),
+                onClick = uploadWebDav,
+                enabled = !webDav.isBusy,
+            ) {
+              Icon(
+                  Icons.Filled.CloudUpload,
+                  contentDescription = stringResource(R.string.webdav_upload),
+              )
+            }
+            FilledTonalButton(
+                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(horizontal = 8.dp),
+                onClick = downloadWebDav,
+                enabled = !webDav.isBusy,
+            ) {
+              Icon(
+                  Icons.Filled.CloudDownload,
+                  contentDescription = stringResource(R.string.webdav_download),
+              )
+            }
+            IconButton(
+                onClick = { showWebDav = true },
+                enabled = !webDav.isBusy,
+            ) {
+              Icon(
+                  Icons.Filled.Cloud,
+                  contentDescription = stringResource(R.string.manage_connection),
+              )
+            }
+          }
+        } else {
+          FilledTonalButton(
+              onClick = { showWebDav = true },
+              enabled = !webDav.isBusy,
+          ) {
+            Icon(Icons.Filled.CloudSync, contentDescription = null)
+            Text(
+                stringResource(R.string.webdav_configure),
+                modifier = Modifier.padding(start = 8.dp),
+            )
+          }
+        }
       }
     }
     item {
@@ -476,6 +575,11 @@ internal fun SettingsScreen(
       configureCloudMemos = configureCloudMemos,
       disconnectCloudMemos = disconnectCloudMemos,
       onDismissCloudMemos = { showCloudMemos = false },
+      showWebDav = showWebDav,
+      webDav = webDav,
+      configureWebDav = configureWebDav,
+      disconnectWebDav = disconnectWebDav,
+      onDismissWebDav = { showWebDav = false },
   )
 }
 

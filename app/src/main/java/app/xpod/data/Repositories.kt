@@ -159,6 +159,9 @@ constructor(
 ) {
   fun podcasts(): Flow<List<PodcastEntity>> = database.podcasts().observeAll()
 
+  suspend fun allPodcasts(): List<PodcastEntity> =
+      withContext(Dispatchers.IO) { database.podcasts().all() }
+
   fun episodes(podcastId: String): Flow<List<EpisodeEntity>> =
       database.episodes().observeForPodcast(podcastId)
 
